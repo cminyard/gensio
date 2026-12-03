@@ -14,6 +14,8 @@
 
 ## Reporting a Vulnerability
 
-To report a security issue, please email me directly at minyard@acm.org.
+To report a security issue, please create a github advisory at
+https://github.com/cminyard/gensio
+
 Please do not create an issue or a pull request, at least until it's
 time to do so.
