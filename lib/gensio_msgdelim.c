@@ -503,7 +503,7 @@ gensio_msgdelim_filter_raw_alloc(struct gensio_os_funcs *o,
     if (!mfilter->lock)
 	goto out_nomem;
 
-    mfilter->read_data = o->zalloc(o, config->max_read_size);
+    mfilter->read_data = o->zalloc(o, mfilter->config.max_read_size);
     if (!mfilter->read_data)
 	goto out_nomem;
 
