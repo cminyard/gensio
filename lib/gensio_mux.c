@@ -2469,6 +2469,7 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		}
 		/* If we receive a close, don't send any more data. */
 		chan->write_data_len = 0;
+		chan->cur_msg_len = 0;
 		break;
 
 	    case MUX_DATA:
