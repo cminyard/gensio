@@ -44,8 +44,8 @@ installed, and run the ser2net tests.
 
 Then create the new version.  To do this:
 
-* Edit configure.ac, change the version in both places right at the
-  top.  Also fix it in gensio.iss in MyAppVersion.
+* Edit configure.ac and meson.build; change the version in both places
+  right at the top.  Also fix it in gensio.iss in MyAppVersion.
 
 * If necessary, update GENSIO_LIB_VERSION in configure.ac.  Do an
   "info libtool" and look under "Versioning" then "Updating version
@@ -66,7 +66,7 @@ Then create the new version.  To do this:
   everything builds, installs, uninstalls, etc. ok.
 
 So now we have a tarball and everything in git.  Now we have to build
-on Windows, after doing a get pull to get everything:
+on Windows, after doing a "git pull" to get everything:
 
 * rm -rf $HOME/install/Gensio
 
