@@ -122,7 +122,7 @@ option(
 option(
     'winmdns',
     type: 'feature',
-    description: 'enable Windows mDNS, used if avahi and dnssd are not available',
+    description: 'enable Windows mDNS, used on Windows if avahi and dnssd are not available',
 )
 option(
     'file-stdio',

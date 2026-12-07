@@ -288,9 +288,9 @@ if (is_windows and not found_deps['avahi-client'].found() and not have_dnssd
 #include <windns.h>
 int main(void) { DnsServiceBrowse(NULL, NULL); return 0; }''',
                                name: 'Windows mDNS')
-endif
-if get_option('winmdns').enabled() and not have_winmdns
-    error('winmdns enabled, but Windows mDNS is not available')
+    if get_option('winmdns').enabled() and not have_winmdns
+        error('winmdns enabled, but Windows mDNS is not available')
+    endif
 endif
 conf.set10('HAVE_WINMDNS', have_winmdns)
 if have_winmdns
