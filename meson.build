@@ -201,7 +201,6 @@ deps = [
     ['HAVE_GLIB', 'glib-2.0', 'glib'],
     ['HAVE_TCL', 'tcl', 'tcl'],
     ['HAVE_UDEV', 'libudev'],
-    ['HAVE_PORTAUDIO', 'portaudio-2.0'],
     ['HAVE_LIBSOAPY', 'SoapySDR'],
 ]
 
@@ -326,6 +325,14 @@ if is_windows
         cm108gpio_libs += cc.find_library(l)
     endforeach
 endif
+
+# Only look for portaudio by default if there is no other sound
+# interface (e.g. ALSA or Windows sound).
+portaudio_opt = get_option('portaudio').disable_auto_if(
+    found_deps['alsa'].found() or is_windows)
+portaudio_dep = dependency('portaudio-2.0', required: portaudio_opt)
+conf.set10('HAVE_PORTAUDIO', portaudio_dep.found())
+found_deps += {'portaudio-2.0': portaudio_dep}
 
 # The file gensio uses stdio on Windows by default
 file_stdio = get_option('file-stdio')
