@@ -16,6 +16,8 @@ pkg.generate(
     description: 'Tcl bindings for gensio',
 )
 
+install_man('gensio_tcl_funcs_alloc.3')
+
 install_headers(
     'include/gensio/gensio_tcl.h',
     'include/gensio/gensio_tcl_dllvisibility.h',
