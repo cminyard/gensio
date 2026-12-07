@@ -13,6 +13,7 @@ libgensiotcl = library(
 pkg.generate(
     libgensiotcl,
     name: 'libgensiotcl',
+    requires: [libgensio],
     description: 'Tcl bindings for gensio',
 )
 

@@ -52,6 +52,7 @@ libgensiomdns = library(
 pkg.generate(
     libgensiomdns,
     name: 'libgensiomdns',
+    requires: ['libgensio'],
     description: 'A gensiolibrary to abstract MDNS interfaces',
 )
 
@@ -229,6 +230,7 @@ libgensio = library(
 pkg.generate(
     libgensio,
     name: 'libgensio',
+    requires: [libgensioosh],
     description: 'A library to abstract stream I/O like serial port, TCP, telnet, UDP, SSL, IPMI SOL, etc.',
 )
 

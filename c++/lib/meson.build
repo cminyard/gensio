@@ -14,6 +14,7 @@ libgensiooshcpp = library(
 pkg.generate(
     libgensiooshcpp,
     name: 'libgensiooshcpp',
+    requires: [libgensio],
     description: 'A C++ wrapper for the gensio library',
 )
 
@@ -33,6 +34,7 @@ libgensiocpp = library(
 pkg.generate(
     libgensiocpp,
     name: 'libgensiocpp',
+    requires: [libgensiooshcpp, libgensio],
     description: 'A C++ wrapper for the OS handler library for gensio',
 )
 
@@ -51,5 +53,6 @@ libgensiomdnscpp = library(
 pkg.generate(
     libgensiomdnscpp,
     name: 'libgensiomdnscpp',
+    requires: [libgensiomdns, libgensiooshcpp],
     description: 'A C++ wrapper for the gensiolibrary to abstract MDNS interfaces',
 )
