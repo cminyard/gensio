@@ -148,6 +148,11 @@ option(
     type: 'feature',
     description: 'enable ALSA',
 )
+option(
+    'portaudio',
+    type: 'feature',
+    description: 'enable portaudio, auto only uses it if ALSA and Windows sound are not available',
+)
 
 # gensios
 option(
