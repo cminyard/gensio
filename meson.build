@@ -1,7 +1,7 @@
 project(
     'gensio', 'c',
     # Keep in sync with AC_INIT in configure.ac
-    version: '3.0.4',
+    version: '3.0.5',
     default_options: [
       'warning_level=2' # value "2" will add "-Wall" and "-Wextra" to the compiler flags
     ],
