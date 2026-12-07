@@ -53,7 +53,7 @@ pkg.generate(
     libgensiomdns,
     name: 'libgensiomdns',
     requires: ['libgensio'],
-    description: 'A gensiolibrary to abstract MDNS interfaces',
+    description: 'A gensio library to abstract MDNS interfaces',
 )
 
 if found_deps['OpenIPMI'].found()
