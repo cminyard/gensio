@@ -143,6 +143,21 @@ if build_ssl
             install_dir: get_option('sbindir'),
         )
         install_man('gtlsshd.8')
+
+        if target_machine.system() != 'windows'
+            prefix = get_option('prefix')
+            gtlsshd_service_conf = configuration_data()
+            gtlsshd_service_conf.set('gtlsshdbindir', prefix / get_option('sbindir'))
+            gtlsshd_service_conf.set(
+                'gtlsshddefault',
+                prefix / get_option('sysconfdir') / 'default' / 'gtlsshd',
+            )
+            configure_file(
+                input: 'gtlsshd.service.in',
+                output: 'gtlsshd.service',
+                configuration: gtlsshd_service_conf,
+            )
+        endif
     endif
 
     if target_machine.system() != 'windows'
