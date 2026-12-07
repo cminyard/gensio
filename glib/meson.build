@@ -13,6 +13,7 @@ libgensioglib = library(
 pkg.generate(
     libgensioglib,
     name: 'libgensioglib',
+    requires: [libgensio],
     description: 'Glib bindings for gensio',
 )
 

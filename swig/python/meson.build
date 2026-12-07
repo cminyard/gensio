@@ -17,6 +17,7 @@ libgensio_python_swig = library(
 pkg.generate(
     libgensio_python_swig,
     name: 'libgensio_python_swig',
+    requires: [libgensio],
     description: 'Python helper functions for the gensio swig bindings',
 )
 
