@@ -51,18 +51,21 @@ get_echo_dev(Os_Funcs &o, char *echo_dev, gensiods len)
     }
 
     struct stat sb;
+    int fd;
 
-    rv = stat(echo_dev, &sb);
-    if (rv == -1)
+    fd = open(echo_dev, O_RDWR);
+    if (fd < 0)
 	return gensio_os_err_to_err(o, errno);
+
+    rv = fstat(fd, &sb);
+    if (rv == -1) {
+	close(fd);
+	return gensio_os_err_to_err(o, errno);
+    }
+    close(fd);
 
     if (!S_ISCHR(sb.st_mode))
 	return GE_INVAL;
-
-    rv = open(echo_dev, O_RDWR);
-    if (rv < 0)
-	return gensio_os_err_to_err(o, errno);
-    close(rv);
 #endif
     return 0;
 }
