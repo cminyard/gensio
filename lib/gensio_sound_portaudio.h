@@ -423,7 +423,7 @@ gensio_sound_pa_api_open_dev(struct sound_info *si)
     else
 	oparms = &parms;
 
-    si->cnv.pframesize = si->cnv.psize * si->chans;
+    si->cnv.pframesize = (gensiods) si->cnv.psize * si->chans;
     if (si->is_input) {
 	w->size = si->num_bufs * si->bufsize * si->cnv.pframesize;
 	si->cnv.buf = o->zalloc(o, w->size);
