@@ -81,6 +81,12 @@ struct telnet_filter {
     bool allow_rfc1073;
     bool rfc1073_set;
     bool rfc1073_enabled;
+    /*
+     * If we are expecting rfc2217 or rfc1073 negotiation, this will be
+     * non-zero.
+     */
+    unsigned int will_do_needed;
+
     gensio_time init_end_wait;
     unsigned char startup_cmd[7];
     unsigned int startup_val[7];
@@ -194,8 +200,7 @@ telnet_ll_read_needed(struct gensio_filter *filter)
     bool rv;
 
     telnet_lock(tfilter);
-    rv = ((tfilter->allow_rfc2217 && !tfilter->rfc2217_set) ||
-	  (tfilter->allow_rfc1073 && !tfilter->rfc1073_set) ||
+    rv = (tfilter->will_do_needed > 0 ||
 	  tfilter->startup_pos < tfilter->startup_count);
     telnet_unlock(tfilter);
     return rv;
@@ -239,7 +244,7 @@ telnet_try_connect(struct gensio_filter *filter, gensio_time *timeout)
 	    goto out;
 	}
 	if (tfilter->rfc2217_set && !tfilter->startup_cmd_in_progress &&
-	    tfilter->startup_pos < tfilter->startup_count) {
+		tfilter->startup_pos < tfilter->startup_count) {
 	    unsigned int pos = tfilter->startup_pos;
 	    unsigned int val = tfilter->startup_val[pos];
 	    unsigned char buf[6] = { TN_OPT_COM_PORT,
@@ -275,6 +280,7 @@ telnet_try_connect(struct gensio_filter *filter, gensio_time *timeout)
 	/* Negotiation took too much time, just give up. */
 	tfilter->rfc2217_set = true;
 	tfilter->rfc1073_set = true;
+	tfilter->will_do_needed = 0;
 	rv = 0;
 	goto out;
     }
@@ -463,7 +469,8 @@ telnet_ll_write(struct gensio_filter *filter,
 				tfilter->max_read_size - tfilter->read_data_len,
 				&buf, &inlen, &tfilter->tn_data);
 	telnet_lock(tfilter);
-	if (tfilter->startup_pos == tfilter->startup_count)
+	if (!tfilter->will_do_needed
+		&& tfilter->startup_pos == tfilter->startup_count)
 	    /* Only accept data after we complete negotiations. */
 	    tfilter->read_data_len += proclen;
 	if (rcount)
@@ -502,6 +509,8 @@ com_port_will_do(void *cb_data, unsigned char cmd)
 
     if (tfilter->telnet_cbs)
 	err = tfilter->telnet_cbs->com_port_will_do(tfilter->handler_data, cmd);
+    if (!tfilter->rfc2217_set)
+	tfilter->will_do_needed--;
     tfilter->rfc2217_set = true;
     return err;
 }
@@ -559,6 +568,8 @@ rfc1073_will_do(void *cb_data, unsigned char cmd)
 
     if (tfilter->telnet_cbs)
 	err = tfilter->telnet_cbs->rfc1073_will_do(tfilter->handler_data, cmd);
+    if (!tfilter->rfc1073_set)
+	tfilter->will_do_needed--;
     tfilter->rfc1073_set = true;
     tfilter->rfc1073_enabled = !!err;
     return err;
@@ -655,6 +666,7 @@ telnet_filter_cleanup(struct gensio_filter *filter)
     tfilter->setup_done = false;
     tfilter->in_urgent = 0;
     tfilter->read_data_len = 0;
+    tfilter->will_do_needed = 0;
     tfilter->read_data_pos = 0;
     tfilter->write_data_len = 0;
     tfilter->write_data_pos = 0;
@@ -1246,6 +1258,11 @@ gensio_telnet_filter_alloc(struct gensio_pparm_info *p,
 
     tfilter = filter_to_telnet(filter);
     i = 0;
+
+    if (allow_rfc2217)
+	tfilter->will_do_needed++;
+    if (allow_rfc1073)
+	tfilter->will_do_needed++;
 
     if (serial.baud) {
 	tfilter->startup_cmd[i] = TN_OPT_COM_PORT_BAUDRATE;
