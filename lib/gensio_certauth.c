@@ -447,7 +447,6 @@ enum certauth_elements {
 
 #define CERTAUTH_RESULT_SUCCESS	1
 #define CERTAUTH_RESULT_FAILURE	2
-#define CERTAUTH_RESULT_ERR	3
 
 /* Request a password. */
 #define CERTAUTH_PASSWORD_TYPE_REQ	1
@@ -689,8 +688,6 @@ certauth_check_open_done(struct gensio_filter *filter, struct gensio *io)
 
     if (sfilter->result == CERTAUTH_RESULT_SUCCESS)
 	gensio_set_is_authenticated(io, true);
-    else if (sfilter->result == CERTAUTH_RESULT_ERR)
-	rv = GE_AUTHREJECT;
     else if (sfilter->is_client || !sfilter->allow_authfail)
 	rv = GE_AUTHREJECT;
 
@@ -809,7 +806,7 @@ certauth_verify_cert(struct certauth_filter *sfilter)
 	    gca_logs_info(sfilter,
 			  "Remote peer certificate verify failed: %s",
 			  X509_verify_cert_error_string(verify_err));
-	    rv = GE_NOTSUP;
+	    rv = GE_AUTHREJECT;
 	} else {
 	    rv = 0;
 	}
@@ -1155,8 +1152,6 @@ certauth_send_server_done(struct certauth_filter *sfilter)
 	sfilter->result = CERTAUTH_RESULT_FAILURE;
     if (!sfilter->allow_authfail)
 	result = sfilter->result;
-    if (sfilter->result == CERTAUTH_RESULT_ERR)
-	result = CERTAUTH_RESULT_FAILURE;
 
     sfilter->write_buf_len = 0;
     certauth_write_byte(sfilter, CERTAUTH_SERVERDONE);
@@ -1286,7 +1281,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	     */
 	    sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	else if (err == GE_AUTHREJECT) {
-	    sfilter->result = CERTAUTH_RESULT_ERR;
+	    sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    gca_log_err(sfilter, "auth begin rejected connection");
 	} else if (err != GE_NOTSUP) {
 	    gca_log_err(sfilter, "Error from application at auth begin: %s",
@@ -1443,7 +1438,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 		sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	    } else if (err == GE_AUTHREJECT) {
 		gca_log_err(sfilter, "precert verify rejected connection");
-		sfilter->result = CERTAUTH_RESULT_ERR;
+		sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    } else if (err != GE_NOTSUP) {
 		gca_log_err(sfilter, "Error from application at precert: %s",
 			    gensio_err_to_str(err));
@@ -1455,7 +1450,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	if (!sfilter->result) {
 	    if (err == GE_AUTHREJECT) {
 		gca_log_err(sfilter, "precert verify rejected connection");
-		sfilter->result = CERTAUTH_RESULT_ERR;
+		sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    } else if (err && err != GE_NOTSUP) {
 		gca_log_err(sfilter, "Error from application at precert: %s",
 			    gensio_err_to_str(err));
@@ -1465,12 +1460,14 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 
 	    if (sfilter->verified &&
 			sfilter->response_result == CERTAUTH_RESULT_SUCCESS) {
-		sfilter->result = CERTAUTH_RESULT_SUCCESS;
 		if (sfilter->require_password) {
 		    /* User still wants to do password authentication. */
 		    req = CERTAUTH_PASSWORD_TYPE_REQ;
-		    goto try_password2;
+		} else {
+		    req = CERTAUTH_PASSWORD_TYPE_DUMMY;
+		    sfilter->result = CERTAUTH_RESULT_SUCCESS;
 		}
+		goto try_password2;
 	    }
 	}
 
@@ -1616,6 +1613,12 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	break;
 
     case CERTAUTH_PASSWORD:
+	/* If we got an error already, just finish. */
+	if (sfilter->pending_err)
+	    goto finish_result;
+	if (sfilter->result && sfilter->result != CERTAUTH_RESULT_SUCCESS)
+	    goto finish_result;
+
 	if (sfilter->do_2fa && !sfilter->val_2fa) {
 	    /* Remote end didn't send 2fa and we requested one. */
 	    gca_log_err(sfilter, "Remote client didn't send 2fa data");
@@ -1625,11 +1628,8 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 
 	if (sfilter->result && !sfilter->require_password) {
 	    /* Already verified by certificate, the password was for show. */
-	    if (sfilter->val_2fa
-			&& sfilter->result == CERTAUTH_RESULT_SUCCESS) {
-		sfilter->result = 0;
+	    if (sfilter->do_2fa && sfilter->result == CERTAUTH_RESULT_SUCCESS)
 		goto check_2fa;
-	    }
 	    goto finish_result;
 	}
 
@@ -1663,15 +1663,19 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	} else if (err == GE_CERTINVALID) {
 	    gca_log_err(sfilter, "Application rejected password");
+	    sfilter->result = CERTAUTH_RESULT_FAILURE;
+	    goto finish_result;
 	} else if (err != GE_NOTSUP) {
 	    gca_log_err(sfilter, "Error from application at password: %s",
 			gensio_err_to_str(err));
 	    sfilter->pending_err = err;
+	    goto finish_result;
 	}
 	if (!sfilter->do_2fa)
 	    goto finish_result;
 
     check_2fa:
+	sfilter->result = 0; /* Another auth step, assume failure. */
 	len = sfilter->len_2fa;
 	certauth_unlock(sfilter);
 	err = gensio_filter_do_event(sfilter->filter,
@@ -1694,6 +1698,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	} else if (err == GE_CERTINVALID) {
 	    gca_log_err(sfilter, "Application rejected 2-factor auth");
+	    sfilter->result = CERTAUTH_RESULT_FAILURE;
 	} else if (err != GE_NOTSUP) {
 	    gca_log_err(sfilter, "Error from application at 2-factor auth: %s",
 			gensio_err_to_str(err));
