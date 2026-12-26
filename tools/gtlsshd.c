@@ -330,6 +330,7 @@ struct auth_data {
     char *rhost; /* Host part, points into raddr, don't free */
     char *rport;
     bool authed_by_cert;
+    bool authenticated;
 
     struct gtlssh_aux_data aux_data;
     gensiods aux_data_len;
@@ -2680,6 +2681,7 @@ mux_event(struct gensio *io, void *user_data, int event, int ierr,
 	  unsigned char *buf, gensiods *buflen,
 	  const char *const *auxdata)
 {
+    struct auth_data *auth = user_data;
     gensiods len;
 
     switch (event) {
@@ -2688,6 +2690,10 @@ mux_event(struct gensio *io, void *user_data, int event, int ierr,
 	abort();
 
     case GENSIO_EVENT_NEW_CHANNEL:
+	if (!auth->authenticated) {
+	    log_event(LOG_ERR, "Got new remote service before authenticated");
+	    return GE_NOTREADY;
+	}
 	/* Enable oob data from the new channel. */
 	len = 1;
 	gensio_control((struct gensio *) buf,
@@ -2970,6 +2976,7 @@ handle_new(struct gensio *net_io)
 	goto out_err;
 
     /* At this point we are fully authenticated and have all global info. */
+    auth->authenticated = true;
     ginfo_lock(ginfo);
     gensio_list_add_tail(&ginfo->auths, &auth->link);
     ginfo->gclosecount++;
