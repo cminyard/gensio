@@ -1841,6 +1841,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_USERNAME:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Username received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->username) {
 	    gca_log_err(sfilter, "Username received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1858,6 +1863,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_SERVICE:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Service received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->service) {
 	    gca_log_err(sfilter, "Service received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1875,6 +1885,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_PASSWORD_TYPE:
+	if (!sfilter->is_client) {
+	    gca_log_err(sfilter, "Password type received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->password_req_val) {
 	    gca_log_err(sfilter, "password req received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1896,6 +1911,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_PASSWORD_DATA:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Password data received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->password) {
 	    gca_log_err(sfilter, "Password received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1914,6 +1934,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_2FA_DATA:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "2fa data received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->len_2fa) {
 	    gca_log_err(sfilter, "2-factor auth received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1930,6 +1955,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_AUX_DATA:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Aux data received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->len_rem_aux) {
 	    gca_log_err(sfilter, "Remote aux data received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1950,6 +1980,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_CHALLENGE_DATA:
+	if (!sfilter->is_client) {
+	    gca_log_err(sfilter, "Challenge data received on server");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->challenge_data) {
 	    gca_log_err(sfilter, "Challenge data received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1967,6 +2002,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_CHALLENGE_RSP:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Challenge response received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->response_result) {
 	    gca_log_err(sfilter,
 			"Challenge response received when already set");
@@ -1977,6 +2017,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_CERTIFICATE:
+	if (sfilter->is_client) {
+	    gca_log_err(sfilter, "Certificate received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->cert) {
 	    gca_log_err(sfilter, "Certificate received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1986,6 +2031,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	break;
 
     case CERTAUTH_RESULT:
+	if (!sfilter->is_client) {
+	    gca_log_err(sfilter, "Result received on server");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->result) {
 	    gca_log_err(sfilter, "Result received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
