@@ -1136,7 +1136,7 @@ gensio_ssl_cert_verify(X509_STORE_CTX *ctx, void *cb_data)
 	SSL *s = X509_STORE_CTX_get_ex_data(ctx, ssl_ex_idx);
 	X509_VERIFY_PARAM *param;
 
-	rv = -1;
+	rv = 0; /* Failure until we succeed. */
 	nctx = X509_STORE_CTX_new();
 	if (!nctx)
 	    goto out_err;
@@ -1159,7 +1159,10 @@ gensio_ssl_cert_verify(X509_STORE_CTX *ctx, void *cb_data)
     }
 
     rv = X509_verify_cert(ctx);
-    if (rv <= 0)
+    if (rv < 0)
+	/* Treat error and verification failure the same. */
+	rv = 0;
+    if (rv == 0)
 	gssl_log_err(sfilter, "Error verifying certificate: %s",
 	     X509_verify_cert_error_string(X509_STORE_CTX_get_error(ctx)));
 
