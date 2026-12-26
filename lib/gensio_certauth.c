@@ -1906,7 +1906,7 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 
     case CERTAUTH_PASSWORD_TYPE:
 	if (!sfilter->is_client) {
-	    gca_log_err(sfilter, "Password type received on client");
+	    gca_log_err(sfilter, "Password type received on server");
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
@@ -1991,15 +1991,19 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 
     case CERTAUTH_AUX_DATA:
 	if (sfilter->is_client) {
-	    gca_log_err(sfilter, "Aux data received on client");
-	    sfilter->pending_err = GE_PROTOERR;
-	    break;
-	}
-	if (sfilter->curr_msg_type != CERTAUTH_SERVERHELLO &&
-		sfilter->curr_msg_type != CERTAUTH_CHALLENGE_RESPONSE) {
-	    gca_log_err(sfilter, "Aux data in the wrong message");
-	    sfilter->pending_err = GE_PROTOERR;
-	    break;
+	    if (sfilter->curr_msg_type != CERTAUTH_SERVERHELLO) {
+		gca_log_err(sfilter,
+			    "Aux data received on client in wrong msg");
+		sfilter->pending_err = GE_PROTOERR;
+		break;
+	    }
+	} else {
+	    if (sfilter->curr_msg_type != CERTAUTH_CHALLENGE_RESPONSE) {
+		gca_log_err(sfilter,
+			    "Aux data received on server in wrong msg");
+		sfilter->pending_err = GE_PROTOERR;
+		break;
+	    }
 	}
 	if (sfilter->len_rem_aux) {
 	    gca_log_err(sfilter, "Remote aux data received when already set");
