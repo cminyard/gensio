@@ -1420,6 +1420,18 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    goto try_password;
 	}
 
+	if (sfilter->response_result != CERTAUTH_RESULT_SUCCESS) {
+	    /*
+	     * The remote end does not have the key, so the certificate
+	     * means nothing.  Don't show it to the application.
+	     */
+	    if (!sfilter->enable_password) {
+		sfilter->pending_err = GE_AUTHREJECT;
+		goto finish_result;
+	    }
+	    goto try_password;
+	}
+
 	if (!!sfilter->cert != !!sfilter->response_result) {
 	    gca_log_err(sfilter, "Remote end did not send cert and response");
 	    sfilter->pending_err = GE_PROTOERR;
