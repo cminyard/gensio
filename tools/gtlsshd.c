@@ -2757,6 +2757,48 @@ pr_localport(void *cb_data, const char *fmt, va_list ap)
     vlog_event(LOG_ERR, fmt, ap);
 }
 
+#ifndef _WIN32
+#include <poll.h>
+#include <signal.h>
+/*
+ * Every connection is a process, so clients that never log in could use
+ * up all the memory.  Allow this many that are not logged in, and drop
+ * the oldest one when there is a new one.
+ *
+ * The parent has the read side of a pipe for each.  The connection sends
+ * its pid, and closes the other side when it is logged in or it exits.
+ */
+#define MAX_LOGINS 100
+static struct pollfd login_pipes[MAX_LOGINS];
+static unsigned int num_logins;
+static int login_pipe = -1;
+
+static void
+make_room_for_login(void)
+{
+    unsigned int i, j;
+    pid_t pid;
+
+    poll(login_pipes, num_logins, 0);
+    for (i = 0, j = 0; i < num_logins; i++) {
+	if (login_pipes[i].revents)
+	    close(login_pipes[i].fd);
+	else
+	    login_pipes[j++] = login_pipes[i];
+    }
+    num_logins = j;
+    if (num_logins < MAX_LOGINS)
+	return;
+
+    log_event(LOG_WARNING, "Too many logins in progress, dropping the oldest");
+    if (read(login_pipes[0].fd, &pid, sizeof(pid)) == sizeof(pid))
+	kill(pid, SIGKILL);
+    close(login_pipes[0].fd);
+    num_logins--;
+    memmove(login_pipes, login_pipes + 1, num_logins * sizeof(*login_pipes));
+}
+#endif
+
 static void
 handle_new(struct gensio *net_io)
 {
@@ -2974,6 +3016,11 @@ handle_new(struct gensio *net_io)
     err = finish_auth(auth);
     if (err)
 	goto out_err;
+#ifndef _WIN32
+    if (login_pipe != -1)
+	close(login_pipe);
+    login_pipe = -1;
+#endif
 
     /* At this point we are fully authenticated and have all global info. */
     auth->authenticated = true;
@@ -3025,18 +3072,33 @@ setup_new_connection(struct gdata *ginfo, struct gensio *io)
     struct gensio_os_funcs *o = ginfo->o;
     struct gensio_runner *r;
     pid_t pid;
-    int err;
+    int err, fds[2];
 
     if (oneshot)
 	goto skip_fork;
 
+    make_room_for_login();
+    if (pipe(fds)) {
+	log_event(LOG_ERR, "Could not create pipe: %s", strerror(errno));
+	gensio_free(io);
+	return;
+    }
+    /* A program that PAM leaves running must not keep this open. */
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+
     switch ((pid = fork())) {
     case -1:
 	log_event(LOG_ERR, "Could not fork: %s", strerror(errno));
+	close(fds[0]);
+	close(fds[1]);
 	gensio_free(io);
 	return;
 
     case 0:
+	close(fds[0]);
+	while (num_logins > 0)
+	    close(login_pipes[--num_logins].fd);
+	login_pipe = fds[1];
 	setsid();
 	switch (fork()) {
 	case -1:
@@ -3056,6 +3118,9 @@ setup_new_connection(struct gdata *ginfo, struct gensio *io)
 		return;
 	    }
 	    pid_file = NULL; /* Make sure children don't delete this. */
+	    pid = getpid();
+	    if (write(login_pipe, &pid, sizeof(pid)) != sizeof(pid))
+		exit(1);
 	    break;
 	default:
 	    exit(0);
@@ -3095,6 +3160,9 @@ setup_new_connection(struct gdata *ginfo, struct gensio *io)
 
     default:
 	/* The parent, let the child have the gensio. */
+	close(fds[1]);
+	login_pipes[num_logins].fd = fds[0];
+	login_pipes[num_logins++].events = 0; /* Only POLLHUP. */
 	gensio_disable(io);
 	gensio_free(io);
 	waitpid(pid, NULL, 0);
