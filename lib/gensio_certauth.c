@@ -1832,6 +1832,12 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_CLIENTHELLO &&
+		sfilter->curr_msg_type != CERTAUTH_SERVERHELLO) {
+	    gca_log_err(sfilter, "Version in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->curr_elem_len != 2) {
 	    gca_log_err(sfilter, "Version size not 2");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1847,6 +1853,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
     case CERTAUTH_USERNAME:
 	if (sfilter->is_client) {
 	    gca_log_err(sfilter, "Username received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
+	if (sfilter->curr_msg_type != CERTAUTH_CLIENTHELLO) {
+	    gca_log_err(sfilter, "Username in the wrong message");
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
@@ -1872,6 +1883,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_CLIENTHELLO) {
+	    gca_log_err(sfilter, "Service in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->service) {
 	    gca_log_err(sfilter, "Service received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1891,6 +1907,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
     case CERTAUTH_PASSWORD_TYPE:
 	if (!sfilter->is_client) {
 	    gca_log_err(sfilter, "Password type received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
+	if (sfilter->curr_msg_type != CERTAUTH_PASSWORD_REQUEST) {
+	    gca_log_err(sfilter, "Password request in the wrong message");
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
@@ -1920,6 +1941,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_PASSWORD) {
+	    gca_log_err(sfilter, "Password data in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->password) {
 	    gca_log_err(sfilter, "Password received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1943,6 +1969,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_PASSWORD) {
+	    gca_log_err(sfilter, "2FA data in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->len_2fa) {
 	    gca_log_err(sfilter, "2-factor auth received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -1961,6 +1992,12 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
     case CERTAUTH_AUX_DATA:
 	if (sfilter->is_client) {
 	    gca_log_err(sfilter, "Aux data received on client");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
+	if (sfilter->curr_msg_type != CERTAUTH_SERVERHELLO &&
+		sfilter->curr_msg_type != CERTAUTH_CHALLENGE_RESPONSE) {
+	    gca_log_err(sfilter, "Aux data in the wrong message");
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
@@ -1989,6 +2026,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_SERVERHELLO) {
+	    gca_log_err(sfilter, "Challenge data in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->challenge_data) {
 	    gca_log_err(sfilter, "Challenge data received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -2011,6 +2053,12 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_CHALLENGE_RESPONSE) {
+	    /* Before that there is no challenge to respond to. */
+	    gca_log_err(sfilter, "Challenge response in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->response_result) {
 	    gca_log_err(sfilter,
 			"Challenge response received when already set");
@@ -2026,6 +2074,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
+	if (sfilter->curr_msg_type != CERTAUTH_CHALLENGE_RESPONSE) {
+	    gca_log_err(sfilter, "Certificate received in the wrong message");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
 	if (sfilter->cert) {
 	    gca_log_err(sfilter, "Certificate received when already set");
 	    sfilter->pending_err = GE_PROTOERR;
@@ -2037,6 +2090,11 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
     case CERTAUTH_RESULT:
 	if (!sfilter->is_client) {
 	    gca_log_err(sfilter, "Result received on server");
+	    sfilter->pending_err = GE_PROTOERR;
+	    break;
+	}
+	if (sfilter->curr_msg_type != CERTAUTH_SERVERDONE) {
+	    gca_log_err(sfilter, "Result received in the wrong message");
 	    sfilter->pending_err = GE_PROTOERR;
 	    break;
 	}
