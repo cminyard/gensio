@@ -771,7 +771,7 @@ mux_firstchan(struct mux_data *muxdata)
 		chan->state != MUX_INST_PENDING_OPEN)
 	    return chan;
     }
-    abort();
+    return NULL;
 }
 
 static int
@@ -783,6 +783,9 @@ mux_firstchan_event(struct mux_data *muxdata, int event, int err,
     struct mux_inst *chan;
 
     chan = mux_firstchan(muxdata);
+    if (!chan)
+	/* Before the first channel is open or after the last is closed. */
+	return GE_NOTSUP;
     chan_ref(chan);
     mux_unlock(muxdata);
     rerr = gensio_cb(chan->io, event, err, buf, buflen, auxdata);
