@@ -1006,6 +1006,15 @@ relpkt_ll_write(struct relpkt_filter *rfilter,
 		    proto_err_str = "seq_inside B";
 		    goto protocol_err;
 		}
+		/*
+		 * Both are in the window, but the range must not be
+		 * reversed.
+		 */
+		if ((uint8_t) (seq - rfilter->next_acked_seq) >
+			(uint8_t) (endseq - rfilter->next_acked_seq)) {
+		    proto_err_str = "resend range reversed";
+		    goto protocol_err;
+		}
 		resend_packets(rfilter, seq, endseq + 1);
 	    }
 	    break;
