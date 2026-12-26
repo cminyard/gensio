@@ -231,8 +231,10 @@ telnet_try_connect(struct gensio_filter *filter, gensio_time *timeout)
     if (tfilter->startup_count) {
 	if (tfilter->startup_pos == tfilter->startup_count) {
 	    /* Window-size negotiation remains optional. */
-	    if (gensio_time_cmp(&now, &tfilter->init_end_wait) >= 0)
+	    if (gensio_time_cmp(&now, &tfilter->init_end_wait) >= 0) {
+		tfilter->will_do_needed--;
 		tfilter->rfc1073_set = true;
+	    }
 	    if (tfilter->rfc1073_set) {
 		rv = 0;
 		goto out;
@@ -645,6 +647,8 @@ telnet_setup(struct gensio_filter *filter)
 		tfilter->telnet_init_seq, tfilter->telnet_init_seq_len);
     tfilter->rfc2217_set = !tfilter->allow_rfc2217;
     tfilter->rfc1073_set = !tfilter->allow_rfc1073;
+    tfilter->will_do_needed = (!!tfilter->allow_rfc2217 +
+			       !!tfilter->allow_rfc1073);
     if (!tfilter->rfc2217_set || !tfilter->rfc1073_set) {
 	tfilter->o->get_monotonic_time(tfilter->o,
 				       &tfilter->init_end_wait);
@@ -1258,11 +1262,6 @@ gensio_telnet_filter_alloc(struct gensio_pparm_info *p,
 
     tfilter = filter_to_telnet(filter);
     i = 0;
-
-    if (allow_rfc2217)
-	tfilter->will_do_needed++;
-    if (allow_rfc1073)
-	tfilter->will_do_needed++;
 
     if (serial.baud) {
 	tfilter->startup_cmd[i] = TN_OPT_COM_PORT_BAUDRATE;
