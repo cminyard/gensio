@@ -2251,6 +2251,7 @@ mux_child_read(struct mux_data *muxdata, int ierr,
     struct mux_inst *chan;
     const char *auxdata[2] = { NULL, NULL };
     const char *proto_err_str = "?";
+    bool user_freed;
 
     mux_lock_and_ref(muxdata);
     if (muxdata->state == MUX_IN_CLOSE || muxdata->state == MUX_CLOSED) {
@@ -2348,6 +2349,12 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 			muxdata->nr_not_closed++;
 		}
 		muxdata->curr_chan = chan;
+		/*
+		 * Receive the service data, even if there is no channel.
+		 * A NULL curr_chan will cause an error to be sent.
+		 */
+		muxdata->data_pos = 0;
+		muxdata->in_hdr = false;
 		if (chan) {
 		    muxc_set_state(chan, MUX_INST_PENDING_OPEN);
 		    chan->send_window_size =
@@ -2360,8 +2367,6 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 			    goto protocol_err_close_chan;
 		    }
 		    chan->remote_id = remote_id;
-		    muxdata->data_pos = 0;
-		    muxdata->in_hdr = false; /* Receive the service data */
 		}
 		break;
 	    }
@@ -2520,9 +2525,12 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		used = 1;
 		switch (muxdata->msgid) {
 		case MUX_NEW_CHANNEL:
-		    if (!chan)
+		    if (!chan) {
 			/* Channel allocation failed, just abort. */
+			if (muxdata->data_size == 0)
+			    goto new_chan_failed;
 			break;
+		    }
 		    chan->service_len = muxdata->data_size;
 		    if (muxdata->data_size == 0)
 			goto new_chan_no_service;
@@ -2530,6 +2538,8 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 						       muxdata->data_size + 1);
 		    if (!chan->service) {
 			muxdata->curr_chan = NULL;
+			if (muxdata->state != MUX_WAITING_OPEN)
+			    muxdata->nr_not_closed--;
 			chan_deref(chan);
 			/* NULL curr_chan will cause an error to be sent. */
 		    }
@@ -2571,6 +2581,7 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		if (chan) {
 		    memcpy(chan->service + muxdata->data_pos - 2, buf, used);
 		} else {
+		new_chan_failed:
 		    err = GE_INUSE;
 		    if (muxdata->xmit_data_len) {
 			/* Only one new channel allowed at a time. */
@@ -2629,19 +2640,27 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 			}
 			goto new_chan_done;
 		    }
-		    if (!err && chan->in_newchannel == 2)
+		    user_freed = chan->in_newchannel == 2;
+		    if (!err && user_freed)
 			err = GE_REMCLOSE;
 		    chan->in_newchannel = 0;
 		    mux_send_new_channel_rsp(muxdata, chan->remote_id,
 					     chan->max_read_size,
 					     chan->id, err);
 		    if (err) {
-			if (chan->state == MUX_INST_OPEN)
+			if (chan->state == MUX_INST_OPEN) {
 			    /*
 			     * We might have gone to in_close, let the
 			     * close call happen in that case.
+			     *
+			     * The user does not own a rejected channel, so
+			     * drop it here.  If the user freed it in the
+			     * callback that reference is already gone.
 			     */
-			    muxc_set_state(chan, MUX_INST_CLOSED);
+			    if (user_freed)
+				chan_ref(chan);
+			    mux_channel_finish_close(chan);
+			}
 		    } else if (chan->service_len) {
 			/* Ack the service data. */
 			chan->received_unacked = chan->service_len;
