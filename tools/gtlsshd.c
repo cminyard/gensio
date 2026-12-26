@@ -2768,8 +2768,8 @@ pr_localport(void *cb_data, const char *fmt, va_list ap)
  * The parent has the read side of a pipe for each.  The connection sends
  * its pid, and closes the other side when it is logged in or it exits.
  */
-#define MAX_LOGINS 100
-static struct pollfd login_pipes[MAX_LOGINS];
+static unsigned int max_unauth_logins = 100;
+static struct pollfd *login_pipes;
 static unsigned int num_logins;
 static int login_pipe = -1;
 
@@ -2787,7 +2787,7 @@ make_room_for_login(void)
 	    login_pipes[j++] = login_pipes[i];
     }
     num_logins = j;
-    if (num_logins < MAX_LOGINS)
+    if (num_logins < max_unauth_logins)
 	return;
 
     log_event(LOG_WARNING, "Too many logins in progress, dropping the oldest");
@@ -3409,6 +3409,9 @@ help(int err)
 #endif
     printf("  --start-retries <count> - The number of retries for a name\n");
     printf("     lookup failure at startup.  The default is 30\n");
+    printf("  --max-unauth-logins <count> - The number of logins\n");
+    printf("     permitted that have not completed authentication.\n");
+    printf("     The default is 30\n");
     printf("  --version - Print the version number and exit.\n");
     printf("  -h, --help - This help\n");
     exit(err);
@@ -3532,6 +3535,11 @@ main(int argc, char *argv[])
 	else if ((rv = cmparg_uint(argc, argv, &arg, NULL, "--start-retries",
 				   &max_accept_retries)))
 	    ;
+#ifndef _WIN32
+	else if ((rv = cmparg_uint(argc, argv, &arg, NULL, "--max-unauth-logins",
+				   &max_unauth_logins)))
+	    ;
+#endif
 	else if ((rv = cmparg(argc, argv, &arg, "-d", "--debug", NULL))) {
 	    debug++;
 	    if (debug > 1)
@@ -3556,6 +3564,20 @@ main(int argc, char *argv[])
 	log_event(LOG_ERR, "You cannot disable both TCP and SCTP\n");
 	return 1;
     }
+
+#ifndef _WIN32
+    /* Keep things reasonable. */
+    if (max_unauth_logins < 10)
+	max_unauth_logins = 10;
+    if (max_unauth_logins > 1000)
+	max_unauth_logins = 1000;
+    login_pipes = calloc(max_unauth_logins, sizeof(*login_pipes));
+    if (!login_pipes) {
+	log_event(LOG_ERR,
+		  "Cannot allocate login pipes\n");
+	return 1;
+    }
+#endif
 
     if (!setup_keyfiles())
 	return 1;
