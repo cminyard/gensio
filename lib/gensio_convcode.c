@@ -337,6 +337,8 @@ convcode_ll_write(struct gensio_filter *filter,
 		d->len = 0;
 		sfilter->num_readmsgs--;
 		sfilter->curr_readmsg++;
+		if (sfilter->curr_readmsg >= MAX_READ_DELIVER_MSGS)
+		    sfilter->curr_readmsg = 0;
 	    } else {
 		d->pos += count;
 		d->bitlen -= count * 8;
