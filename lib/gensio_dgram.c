@@ -431,6 +431,21 @@ i_udpna_fd_read_disable(struct udpna_data *nadata, int line)
 }
 #define udpna_fd_read_disable(nadata) i_udpna_fd_read_disable(nadata, __LINE__)
 
+/*
+ * Drop the pending data.  If the read handler was called while that data
+ * was pending, it added its own read disable, remove that, too.
+ */
+static void
+udpna_clear_pending_data(struct udpna_data *nadata)
+{
+    nadata->pending_data_owner = NULL;
+    nadata->data_pending_len = 0;
+    if (nadata->readhandler_read_disabled) {
+	nadata->readhandler_read_disabled = false;
+	udpna_fd_read_enable(nadata);
+    }
+}
+
 static void
 udpna_disable_write(struct udpna_data *nadata)
 {
@@ -621,8 +636,7 @@ udpn_finish_close(struct udpna_data *nadata, struct udpn_data *ndata)
     }
 
     if (nadata->pending_data_owner == ndata) {
-	nadata->pending_data_owner = NULL;
-	nadata->data_pending_len = 0;
+	udpna_clear_pending_data(nadata);
     }
 
     if (ndata->freed && !ndata->deferred_op_pending)
@@ -712,8 +726,7 @@ udpn_finish_read(struct udpn_data *ndata)
 	if (ndata->state == UDPN_OPEN && ndata->read_enabled)
 	    goto retry;
     } else {
-	nadata->pending_data_owner = NULL;
-	nadata->data_pending_len = 0;
+	udpna_clear_pending_data(nadata);
     }
  out:
     ndata->in_read = false;
@@ -731,6 +744,7 @@ udpna_deferred_op(struct gensio_runner *runner, void *cbdata)
     nadata->deferred_op_pending = false;
     if (nadata->pending_data_owner) {
 	struct udpn_data *ndata = nadata->pending_data_owner;
+
 	if (ndata->deferred_read) {
 	    ndata->deferred_read = false;
 	    if (ndata->read_enabled) {
@@ -840,8 +854,7 @@ udpn_start_close(struct udpn_data *ndata,
 	    ndata->deferred_read = false;
 	    ndata->in_read = false;
 	}
-	nadata->pending_data_owner = NULL;
-	nadata->data_pending_len = 0;
+	udpna_clear_pending_data(nadata);
     }
     ndata->close_done = close_done;
     ndata->close_data = close_data;
@@ -1388,8 +1401,15 @@ udpna_readhandler(struct gensio_iod *iod, void *cbdata)
 
     udpna_lock_and_ref(nadata);
     if (nadata->data_pending_len) {
-	nadata->readhandler_read_disabled = true;
-	udpna_fd_read_disable(nadata);
+	/*
+	 * We are already handling a packet, but we are lazy and don't
+	 * turn off the read handler unless we get a new packet.  It
+	 * will be re-enabled when the packet handling is finished.
+	 */
+	if (!nadata->readhandler_read_disabled) {
+	    nadata->readhandler_read_disabled = true;
+	    udpna_fd_read_disable(nadata);
+	}
 	goto out_unlock;
     }
 
