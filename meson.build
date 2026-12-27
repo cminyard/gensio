@@ -100,8 +100,20 @@ foreach f : check_decl
 endforeach
 
 # Checked with #ifdef, so only define it if present.
-if cc.has_member('struct termios2', 'c_ispeed',
-                 prefix: '#include<asm/termios.h>')
+if cc.compiles('''
+    #include <sys/ioctl.h>
+    #include <asm/termbits.h>
+    #include <asm/ioctls.h>
+
+    int main(void)
+    {
+        struct termios2 t;
+        (void) sizeof(t.c_ispeed);
+        (void) TCGETS2;
+        (void) TCSETS2;
+        return 0;
+    }
+    ''', name: 'termios2 ioctls')
     conf.set('HAVE_TERMIOS2', 1)
 endif
 
