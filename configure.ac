@@ -2200,9 +2200,16 @@ AC_SUBST(GTLSSHMAN)
 AC_SUBST(GTLSSYNCMAN)
 AC_SUBST(GTLSSH_KEYGENMAN)
 
-AC_CHECK_MEMBER([struct termios2.c_ispeed],
-	[AC_DEFINE([HAVE_TERMIOS2], [1], [termios2 is present])],
-	[], [[#include <asm/termios.h>]])
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/ioctl.h>
+#include <asm/termbits.h>
+#include <asm/ioctls.h>
+]], [[
+    struct termios2 t;
+    (void) sizeof(t.c_ispeed);
+    (void) TCGETS2;
+    (void) TCSETS2;
+]])], [AC_DEFINE([HAVE_TERMIOS2], [1], [termios2 is present])])
 
 AC_ARG_ENABLE([internal-trace],
   [AS_HELP_STRING([--enable-internal-trace[[=yes|no]]],
