@@ -435,7 +435,7 @@ net_gensio_alloc(const struct gensio_addr *iai, const char * const args[],
 		 struct gensio_base_parms **rparms, struct gensio **new_gensio)
 {
     struct net_data *tdata = NULL;
-    struct gensio_addr *laddr = NULL, *laddr2 = NULL, *addr = NULL;
+    struct gensio_addr *laddr = NULL, *addr = NULL;
     struct gensio *io;
     gensiods max_read_size = GENSIO_DEFAULT_BUF_SIZE;
     unsigned int i;
@@ -486,23 +486,19 @@ net_gensio_alloc(const struct gensio_addr *iai, const char * const args[],
 	    continue;
 	if (istcp && gensio_pparm_addrs(&p, args[i], "laddr",
 					GENSIO_NET_PROTOCOL_TCP,
-					true, false, &laddr2) > 0) {
-	    if (laddr)
-		gensio_addr_free(laddr);
-	    laddr = laddr2;
+					true, false, &laddr) > 0)
 	    continue;
-	}
 	if (istcp && gensio_pparm_bool(&p, args[i], "nodelay", &nodelay) > 0)
 	    continue;
 	if (istcp && gensio_pparm_bool(&p, args[i], "reuseaddr",
 				       &reuseaddr) > 0)
 	    continue;
 
-	if (laddr)
-	    gensio_addr_free(laddr);
-
 	if (gensio_base_parm(parms, &p, args[i]) > 0)
 	    continue;
+
+	if (laddr)
+	    gensio_addr_free(laddr);
 
 	gensio_pparm_unknown_parm(&p, args[i]);
 	err = GE_INVAL;
