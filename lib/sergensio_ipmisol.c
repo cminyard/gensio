@@ -123,6 +123,12 @@ struct sol_ll {
     bool in_write;
     gensiods write_outstanding;
 
+    /*
+     * OpenIPMI had no room for a write.  Don't ask the user for more
+     * data until a transmit finishes.
+     */
+    bool write_full;
+
     bool deferred_op_pending;
     struct gensio_runner *deferred_op_runner;
 
@@ -304,13 +310,16 @@ static void
 check_for_write_ready(struct sol_ll *solll)
 {
     while (!solll->in_write &&
-	   solll->write_enabled &&
+	   solll->write_enabled && !solll->write_full &&
 	   solll->write_outstanding < solll->max_write_size) {
 	solll->in_write = true;
 	sol_unlock(solll);
 	solll->cb(solll->cb_data, GENSIO_LL_CB_WRITE_READY, 0, NULL, 0, NULL);
 	sol_lock(solll);
 	solll->in_write = false;
+	/* Writes only fail now.  Tell the user once, but don't loop. */
+	if (solll->state != SOL_OPEN || solll->read_err)
+	    break;
     }
 }
 
@@ -386,11 +395,13 @@ handle_xmit_dones(struct gensio_runner *runner, void *cbdata)
 	gensio_list_rm(&solll->xmit_dones, l);
 	o->unlock(solll->xmit_done_lock);
 
+	/* A failed transmit is finished too, sol_close() waits for this. */
+	solll->write_outstanding -= tc->size;
+	solll->write_full = false;
 	if (tc->err && solll->state != SOL_IN_CLOSE) {
 	    solll->read_err = tc->err;
 	    check_for_read_delivery(solll);
 	} else {
-	    solll->write_outstanding -= tc->size;
 	    if (solll->state == SOL_IN_CLOSE) {
 		if (solll->write_outstanding == 0) {
 		    tc->err = ipmi_sol_close(solll->sol);
@@ -523,6 +534,8 @@ sol_write(struct gensio_ll *ll, gensiods *rcount,
 		err = sol_xlat_ipmi_err(solll->o, err);
 		goto out_unlock;
 	    }
+	    if (err == EAGAIN)
+		solll->write_full = true;
 	    err = 0;
 	    goto out_finish;
 	} else {
@@ -733,6 +746,7 @@ sol_open(struct gensio_ll *ll, gensio_ll_open_done done, void *open_data)
 
     solll->in_read = false;
     solll->write_outstanding = 0;
+    solll->write_full = false;
     solll->read_err = 0;
     solll->deferred_read = false;
     solll->deferred_write = false;
