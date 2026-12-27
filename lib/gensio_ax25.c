@@ -3018,7 +3018,7 @@ ax25_chan_handle_xid(struct ax25_base *base, struct ax25_chan *chan,
 		break;
 	    if (val > chan->conf.max_write_size)
 		val = chan->conf.max_write_size;
-	    chan->writewindow = val;
+	    chan->max_write_size = val;
 	    break;
 
 	case 8: /* PI Window Size RX */
@@ -4365,9 +4365,9 @@ ax25_chan_write(struct ax25_chan *chan, gensiods *rcount,
     for (left = len, pos = 0, i = 0; i < sglen; i++) {
 	if (sg[i].buflen > left) {
 	    memcpy(((char *) d->data) + pos, sg[i].buf, left);
-	} else {
-	    memcpy(((char *) d->data) + pos, sg[i].buf, sg[i].buflen);
+	    break;
 	}
+	memcpy(((char *) d->data) + pos, sg[i].buf, sg[i].buflen);
 	left -= sg[i].buflen;
 	pos += sg[i].buflen;
     }
