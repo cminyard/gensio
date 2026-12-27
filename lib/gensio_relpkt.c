@@ -879,6 +879,10 @@ relpkt_ll_write(struct relpkt_filter *rfilter,
 		if (rfilter->max_xmitpkt > rfilter->max_pkt)
 		    rfilter->max_xmitpkt = rfilter->max_pkt;
 		rfilter->max_xmit_pktsize = buf[3] << 8 | buf[4];
+		if (rfilter->max_xmit_pktsize == 0) {
+		    proto_err_str = "rfilter->max_xmit_pktsize == 0";
+		    goto protocol_err;
+		}
 		if (rfilter->max_xmit_pktsize > rfilter->max_pktsize)
 		    rfilter->max_xmit_pktsize = rfilter->max_pktsize;
 		send_init(rfilter, true);
@@ -890,9 +894,17 @@ relpkt_ll_write(struct relpkt_filter *rfilter,
 	case RELPKT_WAITING_INIT_RSP:
 	    if (response) {
 		rfilter->max_xmitpkt = buf[2];
+		if (rfilter->max_xmitpkt == 0) {
+		    proto_err_str = "rfilter->max_xmitpkt == 0";
+		    goto protocol_err;
+		}
 		if (rfilter->max_xmitpkt > rfilter->max_pkt)
 		    rfilter->max_xmitpkt = rfilter->max_pkt;
 		rfilter->max_xmit_pktsize = buf[3] << 8 | buf[4];
+		if (rfilter->max_xmit_pktsize == 0) {
+		    proto_err_str = "rfilter->max_xmit_pktsize == 0";
+		    goto protocol_err;
+		}
 		if (rfilter->max_xmit_pktsize > rfilter->max_pktsize)
 		    rfilter->max_xmit_pktsize = rfilter->max_pktsize;
 		rfilter->state = RELPKT_OPEN;
