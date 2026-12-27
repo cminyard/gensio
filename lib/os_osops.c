@@ -2667,11 +2667,12 @@ gensio_unix_do_cleanup_nonblock(struct gensio_os_funcs *o, int fd,
 #include <linux/serial.h>
 #endif
 
+#include <sys/ioctl.h>
 #ifdef HAVE_TERMIOS2
-#include <asm/termios.h>
+#include <asm/termbits.h>
+#include <asm/ioctls.h>
 typedef struct termios2 g_termios;
 #else
-#include <sys/ioctl.h>
 #include <termios.h>
 
 typedef struct termios g_termios;
@@ -2700,9 +2701,6 @@ struct gensio_unix_termios {
 };
 
 #ifdef HAVE_TERMIOS2
-
-int ioctl(int fd, int op, ...);
-
 /*
  * termios2 allows the setting of custom serial port speeds.
  *
