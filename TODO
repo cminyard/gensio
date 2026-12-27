@@ -1,5 +1,13 @@
 This is a random-ish list of things that might be done.
 
+Limit the number of unauthenticated connections in gtlsshd for Windows.
+
+gensiostack_ok() in gensio_mdns.c might need to check for options as
+well as proper gensios.
+
+Windows runs switch_from_user() after setting up the pty for the user,
+so -R and -L run as admin.  Maybe.  Figure out a way around that.
+
 Add a way to stack multiple things on a mux.  Idea, use ",;" to
 specify the start of a number of things to go onto a mux, ",," to
 separate things on top of a mux, and ",." to mark the end of the last
