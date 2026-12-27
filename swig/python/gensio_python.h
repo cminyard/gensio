@@ -152,8 +152,15 @@ swig_finish_call_rv_int(swig_cb_val *cb, const char *method_name,
 	rv = PyLong_AsUnsignedLong(o);
 	if (PyErr_Occurred()) {
 	    PyObject *t = PyObject_GetAttrString(cb, "__class__");
-	    PyObject *c = PyObject_GetAttrString(t, "__name__");
-	    const char *classt = OI_PI_AsString(c);
+	    PyObject *c;
+	    const char *classt;
+
+	    if (t) {
+		c = PyObject_GetAttrString(t, "__name__");
+		classt = OI_PI_AsString(c);
+	    } else {
+		classt = "<unknown>";
+	    }
 
 	    PyErr_Format(PyExc_RuntimeError, "gensio callback: "
 			 "Class '%s' method '%s' did not return "
