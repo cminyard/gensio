@@ -360,6 +360,8 @@ struct auth_data {
     struct local_ports *locport;
 };
 
+static void switch_from_user(struct auth_data *auth);
+
 static void
 auth_lock(struct auth_data *auth)
 {
@@ -641,6 +643,9 @@ closecount_decr(struct auth_data *auth)
 	gensio_list_rm(&ginfo->auths, &auth->link);
 	ginfo_unlock(ginfo);
 	log_event(LOG_INFO, "User %s logged out", auth->username);
+#ifndef _WIN32
+	switch_from_user(auth);
+#endif
 	auth_free(auth);
 	closecount_decr_ginfo(ginfo);
     }
@@ -2670,7 +2675,10 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
     if (err)
 	goto out_err;
     err = gensio_open_s(pty_io);
+#ifdef _WIN32
+    /* FIXME - figure out a way around this on Windows. */
     switch_from_user(auth);
+#endif
     if (err) {
 	log_event(LOG_ERR, "pty open failed: %s", gensio_err_to_str(err));
 	goto out_err;
@@ -3094,6 +3102,9 @@ handle_new(struct gensio *net_io)
 	gensio_free(certauth_io);
     if (top_io)
 	gensio_free(top_io);
+#ifndef _WIN32
+    switch_from_user(auth);
+#endif
     auth_free(auth);
 #ifdef _WIN32
     if (oneshot)
