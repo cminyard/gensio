@@ -117,10 +117,11 @@ xlt_ul_write(struct gensio_filter *filter,
 {
     struct xlt_filter *tfilter = filter_to_xlt(filter);
     int err = 0;
-    gensiods i, j, pos = tfilter->outlen;
+    gensiods i, j, pos, start;
     gensiods count = 0;
 
     xlt_lock(tfilter);
+    pos = start = tfilter->outlen;
     for (i = 0; pos < sizeof(tfilter->outbuf) && i < sglen; i++) {
 	const unsigned char *buf = sg[i].buf;
 
@@ -148,7 +149,7 @@ xlt_ul_write(struct gensio_filter *filter,
     xlt_unlock(tfilter);
 
     if (!err && rcount)
-	*rcount = pos;
+	*rcount = pos - start; /* Only what was accepted in this call. */
 
     return err;
 }
@@ -162,16 +163,23 @@ xlt_ll_write(struct gensio_filter *filter,
 {
     struct xlt_filter *tfilter = filter_to_xlt(filter);
     int err = 0;
-    gensiods i, pos = tfilter->inlen;
+    gensiods i, pos, start;
     gensiods count = 0;
 
     xlt_lock(tfilter);
+    pos = start = tfilter->inlen;
     for (i = 0; pos < sizeof(tfilter->inbuf) && i < buflen; i++)
 	tfilter->inbuf[pos++] = tfilter->config.inxlt[buf[i]];
     tfilter->inlen = pos;
 
     if (tfilter->inlen > 0) {
+	/*
+	 * The upper layer may write from its read callback, don't
+	 * hold the lock.
+	 */
+	xlt_unlock(tfilter);
 	err = handler(cb_data, &count, tfilter->inbuf, tfilter->inlen, auxdata);
+	xlt_lock(tfilter);
 	if (!err) {
 	    if (count >= tfilter->inlen) {
 		tfilter->inlen = 0;
@@ -185,7 +193,7 @@ xlt_ll_write(struct gensio_filter *filter,
     xlt_unlock(tfilter);
 
     if (!err && rcount)
-	*rcount = pos;
+	*rcount = pos - start; /* Only what was accepted in this call. */
 
     return err;
 }
