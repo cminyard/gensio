@@ -1322,7 +1322,7 @@ gensio_axfec_filter_raw_alloc(struct gensio_pparm_info *p,
      * Add 2 for the CRC and for the end flag and an extra byte.
      */
     sfilter->max_dec_out_bits = (data->max_read_size + 2 + 2) * 8;
-    sfilter->max_dec_out_bits += (sfilter->max_dec_out_bits / 5 + 7) / 8;
+    sfilter->max_dec_out_bits += sfilter->max_dec_out_bits / 5 + 1;
     sfilter->max_dec_bits = convcode_encoded_size(sfilter->max_dec_out_bits,
 						  2, 5, true, NULL, 0);
 
@@ -1333,7 +1333,7 @@ gensio_axfec_filter_raw_alloc(struct gensio_pparm_info *p,
      */
     sfilter->max_enc_bits = (sfilter->max_write_size + sfilter->preamble_len
 			     + 1 + 2) * 8;
-    sfilter->max_enc_bits += (sfilter->max_enc_bits / 5 + 7) / 8;
+    sfilter->max_enc_bits += sfilter->max_enc_bits / 5 + 1;
     sfilter->max_enc_bits = convcode_encoded_size(sfilter->max_enc_bits,
 						  2, 5, true, NULL, 0);
 
@@ -1343,7 +1343,8 @@ gensio_axfec_filter_raw_alloc(struct gensio_pparm_info *p,
 
     /* Convert to necessary number of bytes. */
     sfilter->read_deliver_size = CONVCODE_ROUND_UP_BYTE(sfilter->max_dec_bits);
-    sfilter->write_deliver_size = CONVCODE_ROUND_UP_BYTE(sfilter->max_enc_bits);
+    /* The final length adds one and is then rounded up to 16 bits. */
+    sfilter->write_deliver_size = CONVCODE_ROUND_UP_BYTE(sfilter->max_enc_bits) + 3;
 
     sfilter->lock = o->alloc_lock(o);
     if (!sfilter->lock)
