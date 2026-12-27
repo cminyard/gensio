@@ -2195,9 +2195,9 @@ certauth_ll_write(struct gensio_filter *filter,
 	    goto out_unlock;
 	}
     }
+ restart:
     if (buflen == 0)
 	goto out_unlock;
- restart:
     if (!sfilter->curr_elem) {
 	sfilter->curr_elem = *buf;
 	buf++;
