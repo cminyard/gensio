@@ -360,8 +360,6 @@ struct auth_data {
     struct local_ports *locport;
 };
 
-static void switch_from_user(struct auth_data *auth);
-
 static void
 auth_lock(struct auth_data *auth)
 {
@@ -643,9 +641,6 @@ closecount_decr(struct auth_data *auth)
 	gensio_list_rm(&ginfo->auths, &auth->link);
 	ginfo_unlock(ginfo);
 	log_event(LOG_INFO, "User %s logged out", auth->username);
-#ifndef _WIN32
-	switch_from_user(auth);
-#endif
 	auth_free(auth);
 	closecount_decr_ginfo(ginfo);
     }
@@ -1156,7 +1151,7 @@ setup_user(struct auth_data *auth)
 }
 
 static int
-switch_to_user(struct auth_data *auth)
+switch_real_user(struct auth_data *auth)
 {
     int err, err2;
 
@@ -1177,19 +1172,64 @@ switch_to_user(struct auth_data *auth)
     return 0;
 }
 
-static void
-switch_from_user(struct auth_data *auth)
+static int
+switch_effective_user(struct auth_data *auth)
+{
+    int err, err2;
+
+    err = setregid(-1, auth->gid);
+    if (err) {
+	log_event(LOG_ERR, "setgid failed: %s", strerror(errno));
+	return err;
+    }
+    err = setreuid(-1, auth->uid);
+    if (err) {
+	err2 = setegid(getgid());
+	if (err2)
+	    log_event(LOG_WARNING, "err reset setgid failed: %s",
+		      strerror(errno));
+	log_event(LOG_ERR, "setuid failed: %s", strerror(errno));
+	return err;
+    }
+    return 0;
+}
+
+static int
+switch_from_real_user(struct auth_data *auth)
 {
     int err;
 
     (void) auth;
 
-    err = setuid(geteuid());
-    if (err)
+    err = seteuid(getuid());
+    if (err) {
 	log_event(LOG_WARNING, "reset setuid failed: %s", strerror(errno));
-    err = setgid(getegid());
+	goto out;
+    }
+    err = setegid(getgid());
     if (err)
 	log_event(LOG_WARNING, "reset setgid failed: %s", strerror(errno));
+ out:
+    return err;
+}
+
+static int
+switch_from_effective_user(struct auth_data *auth)
+{
+    int err;
+
+    (void) auth;
+
+    err = seteuid(getuid());
+    if (err) {
+	log_event(LOG_WARNING, "reset setuid failed: %s", strerror(errno));
+	goto out;
+    }
+    err = setegid(getgid());
+    if (err)
+	log_event(LOG_WARNING, "reset setgid failed: %s", strerror(errno));
+ out:
+    return err;
 }
 
 static int
@@ -1936,7 +1976,21 @@ static const char *more_groups[] = {
 };
 
 static int
-switch_to_user(struct auth_data *auth)
+switch_effective_user(struct auth_data *auth)
+{
+    /* FIXME - figure out what to do here on Windows. */
+    return 0;
+}
+
+static int
+switch_from_effective_user(struct auth_data *auth)
+{
+    /* FIXME - figure out what to do here on Windows. */
+    return 0;
+}
+
+static int
+switch_real_user(struct auth_data *auth)
 {
     DWORD err;
 
@@ -1991,8 +2045,8 @@ switch_to_user(struct auth_data *auth)
     return 0;
 }
 
-static void
-switch_from_user(struct auth_data *auth)
+static int
+switch_from_real_user(struct auth_data *auth)
 {
     CloseHandle(auth->userh);
     auth->userh = NULL;
@@ -2002,7 +2056,9 @@ switch_from_user(struct auth_data *auth)
 	FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM, NULL,
 		      GetLastError(), 0, errbuf, sizeof(errbuf), NULL);
 	log_event(LOG_ERR, "Could not revert user: %s", errbuf);
+	return 1;
     }
+    return 0;
 }
 
 static int
@@ -2270,7 +2326,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
 {
     struct gensio_os_funcs *o = auth->ginfo->o;
     struct per_con_info *pcinfo = NULL;
-    struct gensio *pty_io;
+    struct gensio *new_io;
     gensiods len;
     char *s = NULL;
     int err;
@@ -2282,6 +2338,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
     unsigned int env_len = 0;
     const char **penv2 = NULL;
     bool rv = false;
+    bool is_prog = true; /* Is it a program or a socket? */
     char *cmdbuf = NULL;
 
     len = 0;
@@ -2462,6 +2519,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
 	}
 
 	s = gensio_alloc_sprintf(o, "%s,%s,%ld", service, host, port);
+	is_prog = false;
     } else if (strstartswith(service, "unix,")) {
 	char *path = strchr(service, ',') + 1;
 
@@ -2527,18 +2585,19 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
     }
     closecount_incr(auth);
 
-    err = str_to_gensio(s, o, NULL, NULL, &pty_io);
+    err = str_to_gensio(s, o, NULL, NULL, &new_io);
     o->free(o, s);
     s = NULL;
     if (err) {
 	log_event(LOG_ERR, "pty alloc failed: %s", gensio_err_to_str(err));
 	goto out_err;
     }
-    pcinfo->io2 = pty_io;
-    auth->local_io = pty_io;
+    pcinfo->io2 = new_io;
+    if (!auth->local_io)
+	auth->local_io = new_io;
 
     if (do_chdir) {
-	err = gensio_control(pty_io, 0, GENSIO_CONTROL_SET,
+	err = gensio_control(new_io, 0, GENSIO_CONTROL_SET,
 			     GENSIO_CONTROL_START_DIRECTORY,
 			     auth->homedir, NULL);
 	if (err) {
@@ -2549,7 +2608,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
     }
 
     if (progv) {
-	err = gensio_control(pty_io, 0, GENSIO_CONTROL_SET, GENSIO_CONTROL_ARGS,
+	err = gensio_control(new_io, 0, GENSIO_CONTROL_SET, GENSIO_CONTROL_ARGS,
 			     (char *) progv, NULL);
 	if (err) {
 		log_event(LOG_ERR, "Setting program arguments failed: %s",
@@ -2662,7 +2721,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
 	if (penv2)
 	    use_env = (char *) penv2;
 
-	err = gensio_control(pty_io, 0, GENSIO_CONTROL_SET,
+	err = gensio_control(new_io, 0, GENSIO_CONTROL_SET,
 			     GENSIO_CONTROL_ENVIRONMENT, use_env, NULL);
 	if (err) {
 	    log_event(LOG_ERR, "set env failed for %s: %s", auth->username,
@@ -2671,23 +2730,34 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
 	}
     }
 
-    err = switch_to_user(auth);
+    /*
+     * Run programs with the real user set because that's what pty and
+     * stdio use to set up the user.  Run sockets as the effective
+     * user because that's what we want on socket opens.
+     */
+    if (is_prog)
+	err = switch_real_user(auth);
+    else
+	err = switch_effective_user(auth);
     if (err)
 	goto out_err;
-    err = gensio_open_s(pty_io);
-#ifdef _WIN32
-    /* FIXME - figure out a way around this on Windows. */
-    switch_from_user(auth);
-#endif
+    err = gensio_open_s(new_io);
     if (err) {
-	log_event(LOG_ERR, "pty open failed: %s", gensio_err_to_str(err));
+	log_event(LOG_ERR, "io open failed: %s", gensio_err_to_str(err));
 	goto out_err;
     }
+    if (is_prog)
+	err = switch_from_real_user(auth);
+    else
+	err = switch_from_effective_user(auth);
+    if (err)
+	goto out_err;
+
     pcinfo->io2_can_close = true;
     closecount_incr(auth);
 
     ioinfo_set_ready(pcinfo->ioinfo1, io);
-    ioinfo_set_ready(pcinfo->ioinfo2, pty_io);
+    ioinfo_set_ready(pcinfo->ioinfo2, new_io);
 
     {
 	/* Send a single oob "r" to the other end to say we are ready. */
@@ -3102,9 +3172,6 @@ handle_new(struct gensio *net_io)
 	gensio_free(certauth_io);
     if (top_io)
 	gensio_free(top_io);
-#ifndef _WIN32
-    switch_from_user(auth);
-#endif
     auth_free(auth);
 #ifdef _WIN32
     if (oneshot)
