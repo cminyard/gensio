@@ -2382,6 +2382,14 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		    proto_err_str = "Invalid channel state on open response";
 		    goto protocol_err;
 		}
+		if (chan->in_open_chan || chan->send_new_channel) {
+		    /*
+		     * Still in a list to be sent, there is nothing to
+		     * answer.
+		     */
+		    proto_err_str = "Open response for a channel not requested";
+		    goto protocol_err;
+		}
 		if (muxdata->state == MUX_IN_OPEN) {
 		    mux_set_state(muxdata, MUX_OPEN);
 		} else if (muxdata->state != MUX_OPEN &&
