@@ -661,8 +661,11 @@ sel_set_fd_handlers(struct selector_s *sel,
     fdc->handle_except = except_handler;
 
     if (added) {
-	/* Move maxfd up if necessary. */
-	if (fd > sel->maxfd)
+	/*
+	 * Move maxfd up if necessary.  It is only used with select(); with
+	 * epoll/kqueue fd may be >= FD_SETSIZE and must not index fds[].
+	 */
+	if (sel->evfd < 0 && fd > sel->maxfd)
 	    sel->maxfd = fd;
 
 	if (sel_update_fd(sel, fdc, SEL_FD_ADD))
@@ -714,7 +717,7 @@ i_sel_clear_fd_handler(struct selector_s *sel, int fd, int rpt)
     }
 
     /* Move maxfd down if necessary. */
-    if (fd == sel->maxfd) {
+    if (sel->evfd < 0 && fd == sel->maxfd) {
 	while (sel->maxfd >= 0 && (!sel->fds[sel->maxfd] ||
 				   !sel->fds[sel->maxfd]->state))
 	    sel->maxfd--;
@@ -1477,10 +1480,13 @@ sel_setup_forked_process(struct selector_s *sel)
 	return errno;
     }
 
-    for (i = 0; i <= sel->maxfd; i++) {
-	fd_control_t *fdc = sel->fds[i];
-	if (fdc && fdc->state)
-	    sel_update_fd(sel, fdc, SEL_FD_ADD);
+    for (i = 0; i < FD_SETSIZE; i++) {
+	fd_control_t *fdc;
+
+	for (fdc = sel->fds[i]; fdc; fdc = fdc->next) {
+	    if (fdc->state)
+		sel_update_fd(sel, fdc, SEL_FD_ADD);
+	}
     }
     return 0;
 }
@@ -1625,10 +1631,13 @@ sel_setup_forked_process(struct selector_s *sel)
     if (sel->evfd == -1) {
 	return errno;
     }
-    for (i = 0; i <= sel->maxfd; i++) {
-	fd_control_t *fdc = sel->fds[i];
-	if (fdc && fdc->state)
-	    sel_update_fd(sel, fdc, SEL_FD_ADD);
+    for (i = 0; i < FD_SETSIZE; i++) {
+	fd_control_t *fdc;
+
+	for (fdc = sel->fds[i]; fdc; fdc = fdc->next) {
+	    if (fdc->state)
+		sel_update_fd(sel, fdc, SEL_FD_ADD);
+	}
     }
     return 0;
 }
