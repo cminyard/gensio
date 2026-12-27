@@ -337,6 +337,12 @@ get_mdns_gensiostack(struct mdnsn_data *ndata, const char * const *txt,
     bool udp = false;
     char *args = NULL;
 
+    if (!txt) {
+	/* The service has no TXT data. */
+	*rstack = NULL;
+	return 0;
+    }
+
     for (i = 0; txt[i]; i++) {
 	if (strncmp(txt[i], stackstr, stackstrlen) == 0)
 	    break;
