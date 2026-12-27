@@ -811,7 +811,14 @@ certauth_verify_cert(struct certauth_filter *sfilter)
 	    gca_logs_info(sfilter,
 			  "Remote peer certificate verify failed: %s",
 			  X509_verify_cert_error_string(verify_err));
-	    rv = GE_AUTHREJECT;
+	    if (sfilter->require_password) {
+		/* require-password requires the certificate to pass. */
+		rv = 0;
+		sfilter->result = CERTAUTH_RESULT_FAILURE;
+	    } else {
+		/* If the certificate fails allow password login. */
+		rv = GE_NOTSUP;
+	    }
 	} else {
 	    rv = 0;
 	}
@@ -1402,10 +1409,9 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    /* Already authenticated, just do the dummy password. */
 	    goto try_password;
 	if (!sfilter->cert) {
-	    if (!sfilter->enable_password) {
-		sfilter->pending_err = GE_AUTHREJECT;
-		goto finish_result;
-	    }
+	    if (!sfilter->enable_password)
+		/* Make sure it fails, but go through the motions. */
+		sfilter->result = CERTAUTH_RESULT_FAILURE;
 
 	    /*
 	     * Remote end didn't send certificate and/or challenge
@@ -1467,6 +1473,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 			sfilter->response_result == CERTAUTH_RESULT_SUCCESS) {
 		if (sfilter->require_password) {
 		    /* User still wants to do password authentication. */
+		    sfilter->response_result = 0;
 		    req = CERTAUTH_PASSWORD_TYPE_REQ;
 		} else {
 		    req = CERTAUTH_PASSWORD_TYPE_DUMMY;
@@ -1646,7 +1653,11 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    goto finish_result;
 	}
 
+	if (!sfilter->enable_password && !sfilter->require_password)
+	    /* Don't do password authentication, even if we got one. */
+	    goto finish_result;
 	if (!sfilter->password || !*sfilter->password)
+	    /* No password was sent. */
 	    goto finish_result;
 
 	len = sfilter->password_len;
