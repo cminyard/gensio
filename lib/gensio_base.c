@@ -1032,8 +1032,30 @@ static bool
 basen_in_write_callbackable_state(struct basen_data *ndata)
 {
     return (ndata->state == BASEN_OPEN ||
-	    ndata->state == BASEN_IN_LL_IO_ERR_CLOSE ||
-	    ndata->state == BASEN_IO_ERR_CLOSE);
+	    (!ndata->open_done && /* Not while a failed open is pending. */
+	     (ndata->state == BASEN_IN_LL_IO_ERR_CLOSE ||
+	      ndata->state == BASEN_IO_ERR_CLOSE)));
+}
+
+/*
+ * The open failed and the user did not close the gensio in the open
+ * callback.  Close it here, so it can be opened again, the same as if
+ * the lower layer open had failed.
+ */
+static void
+basen_close_failed_open(struct basen_data *ndata)
+{
+    if (ndata->state != BASEN_IO_ERR_CLOSE &&
+		ndata->state != BASEN_IN_LL_IO_ERR_CLOSE)
+	return;
+
+    ndata->read_enabled = false;
+    ndata->xmit_enabled = false;
+    ndata->close_done = NULL; /* May be left from an earlier close. */
+    if (ndata->state == BASEN_IO_ERR_CLOSE)
+	ndata->deferred_close = true;
+    else
+	basen_set_state(ndata, BASEN_IN_LL_CLOSE);
 }
 
 static void
@@ -1050,7 +1072,10 @@ basen_deferred_op(struct gensio_runner *runner, void *cbdata)
     if (ndata->deferred_open) {
 	ndata->deferred_open = false;
 	i_basen_add_trace(ndata, 100, __LINE__);
-	basen_finish_open(ndata, ndata->open_err);
+	err = ndata->open_err;
+	basen_finish_open(ndata, err);
+	if (err && !ndata->close_requested)
+	    basen_close_failed_open(ndata);
     }
 
     while (ndata->deferred_read) {
