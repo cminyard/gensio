@@ -77,6 +77,22 @@ localport_pr(struct local_ports *p, const char *format, ...)
     va_end(ap);
 }
 
+/* The connection is going away, throw away anything that still comes. */
+static int
+pclosed_event(struct gensio *io, void *user_data, int event, int err,
+	      unsigned char *buf, gensiods *buflen,
+	      const char *const *auxdata)
+{
+    (void) io;
+    (void) user_data;
+    (void) event;
+    (void) err;
+    (void) buf;
+    (void) buflen;
+    (void) auxdata;
+    return 0;
+}
+
 static void
 pshutdown(struct ioinfo *ioinfo1, enum ioinfo_shutdown_reason reason)
 {
@@ -88,6 +104,9 @@ pshutdown(struct ioinfo *ioinfo1, enum ioinfo_shutdown_reason reason)
     (void) reason;
 
     ioinfo2 = ioinfo_otherioinfo(ioinfo1);
+    /* The close is not done when free returns, so stop using the ioinfos. */
+    gensio_set_callback(pc->io1, pclosed_event, NULL);
+    gensio_set_callback(pc->io2, pclosed_event, NULL);
     gensio_free(pc->io1);
     gensio_free(pc->io2);
     free_ioinfo(ioinfo1);
