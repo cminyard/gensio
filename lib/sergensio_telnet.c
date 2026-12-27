@@ -232,7 +232,8 @@ telnet_try_connect(struct gensio_filter *filter, gensio_time *timeout)
 	if (tfilter->startup_pos == tfilter->startup_count) {
 	    /* Window-size negotiation remains optional. */
 	    if (gensio_time_cmp(&now, &tfilter->init_end_wait) >= 0) {
-		tfilter->will_do_needed--;
+		if (!tfilter->rfc1073_set)
+		    tfilter->will_do_needed--;
 		tfilter->rfc1073_set = true;
 	    }
 	    if (tfilter->rfc1073_set) {
