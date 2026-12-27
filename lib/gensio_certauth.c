@@ -2291,7 +2291,11 @@ certauth_cleanup(struct gensio_filter *filter)
 	if (sfilter->challenge_data)
 	    o->free(o, sfilter->challenge_data);
 	sfilter->challenge_data = NULL;
-	memset(sfilter->password, 0, sfilter->password_len);
+	/*
+	 * Keep the password and the 2-factor data from the
+	 * configuration, they are needed if this is opened again.  Data
+	 * that came from the user was cleared when it was sent.
+	 */
     } else {
 	if (sfilter->cert)
 	    X509_free(sfilter->cert);
@@ -2314,11 +2318,11 @@ certauth_cleanup(struct gensio_filter *filter)
 	    o->free(o, sfilter->service);
 	sfilter->service = NULL;
 	sfilter->service_len = 0;
+	if (sfilter->val_2fa)
+	    o->free(o, sfilter->val_2fa);
+	sfilter->val_2fa = NULL;
+	sfilter->len_2fa = 0;
     }
-    if (sfilter->val_2fa)
-	o->free(o, sfilter->val_2fa);
-    sfilter->val_2fa = NULL;
-    sfilter->len_2fa = 0;
 
     if (sfilter->val_aux)
 	o->free(o, sfilter->val_aux);
@@ -2338,6 +2342,17 @@ certauth_cleanup(struct gensio_filter *filter)
     sfilter->result = 0;
     sfilter->response_result = 0;
     sfilter->verified = false;
+
+    /* Start from the beginning if this is opened again. */
+    sfilter->curr_msg_type = 0;
+    sfilter->started = false;
+    if (sfilter->is_client) {
+	sfilter->state = CERTAUTH_CLIENT_START;
+	sfilter->got_msg = true;
+    } else {
+	sfilter->state = CERTAUTH_CLIENTHELLO;
+	sfilter->got_msg = false;
+    }
 }
 
 static void
@@ -2371,6 +2386,10 @@ sfilter_free(struct certauth_filter *sfilter)
 	o->free(o, sfilter->service);
     if (sfilter->challenge_data)
 	o->free(o, sfilter->challenge_data);
+    if (sfilter->val_2fa) {
+	memset(sfilter->val_2fa, 0, sfilter->len_2fa);
+	o->free(o, sfilter->val_2fa);
+    }
     if (sfilter->filter)
 	gensio_filter_free_data(sfilter->filter);
     if (sfilter->verify_store)
