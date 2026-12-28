@@ -2523,7 +2523,7 @@ new_rem_io(struct gensio *io, struct auth_data *auth)
     } else if (strstartswith(service, "unix,")) {
 	char *path = strchr(service, ',') + 1;
 
-	s = gensio_alloc_sprintf(o, "unix,%s", service, path);
+	s = gensio_alloc_sprintf(o, "%s", service, path);
     } else {
 	gensio_time timeout = {10, 0};
 
