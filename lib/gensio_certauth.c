@@ -447,6 +447,8 @@ enum certauth_elements {
 
 #define CERTAUTH_RESULT_SUCCESS	1
 #define CERTAUTH_RESULT_FAILURE	2
+/* The application refused the connection, allow-authfail doesn't matter. */
+#define CERTAUTH_RESULT_ERR	3
 
 /* Request a password. */
 #define CERTAUTH_PASSWORD_TYPE_REQ	1
@@ -688,6 +690,8 @@ certauth_check_open_done(struct gensio_filter *filter, struct gensio *io)
 
     if (sfilter->result == CERTAUTH_RESULT_SUCCESS)
 	gensio_set_is_authenticated(io, true);
+    else if (sfilter->result == CERTAUTH_RESULT_ERR)
+	rv = GE_AUTHREJECT;
     else if (sfilter->is_client || !sfilter->allow_authfail)
 	rv = GE_AUTHREJECT;
 
@@ -1159,6 +1163,8 @@ certauth_send_server_done(struct certauth_filter *sfilter)
 	sfilter->result = CERTAUTH_RESULT_FAILURE;
     if (!sfilter->allow_authfail)
 	result = sfilter->result;
+    if (sfilter->result == CERTAUTH_RESULT_ERR)
+	result = CERTAUTH_RESULT_FAILURE;
 
     sfilter->write_buf_len = 0;
     certauth_write_byte(sfilter, CERTAUTH_SERVERDONE);
@@ -1288,7 +1294,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	     */
 	    sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	else if (err == GE_AUTHREJECT) {
-	    sfilter->result = CERTAUTH_RESULT_FAILURE;
+	    sfilter->result = CERTAUTH_RESULT_ERR;
 	    gca_log_err(sfilter, "auth begin rejected connection");
 	} else if (err != GE_NOTSUP) {
 	    gca_log_err(sfilter, "Error from application at auth begin: %s",
@@ -1444,7 +1450,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 		sfilter->result = CERTAUTH_RESULT_SUCCESS;
 	    } else if (err == GE_AUTHREJECT) {
 		gca_log_err(sfilter, "precert verify rejected connection");
-		sfilter->result = CERTAUTH_RESULT_FAILURE;
+		sfilter->result = CERTAUTH_RESULT_ERR;
 	    } else if (err != GE_NOTSUP) {
 		gca_log_err(sfilter, "Error from application at precert: %s",
 			    gensio_err_to_str(err));
@@ -1456,7 +1462,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	if (!sfilter->result) {
 	    if (err == GE_AUTHREJECT) {
 		gca_log_err(sfilter, "precert verify rejected connection");
-		sfilter->result = CERTAUTH_RESULT_FAILURE;
+		sfilter->result = CERTAUTH_RESULT_ERR;
 	    } else if (err && err != GE_NOTSUP) {
 		gca_log_err(sfilter, "Error from application at precert: %s",
 			    gensio_err_to_str(err));
