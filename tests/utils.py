@@ -1301,7 +1301,8 @@ class TestAcceptConnect:
                  expect_pw_rv = gensio.GE_NOTSUP, password = None,
                  expect_remclose = True, use_port = True,
                  expect_2fa = None, expect_2fa_rv = gensio.GE_NOTSUP,
-                 val_2fa = None, evq = None, timeout = 1000):
+                 val_2fa = None, evq = None, timeout = 1000,
+                 precert_rv = gensio.GE_NOTSUP):
         self.o = o
         self.io1 = None
         self.io2 = None
@@ -1347,6 +1348,7 @@ class TestAcceptConnect:
                            expect_remclose = expect_remclose,
                            val_2fa = val_2fa, evq = evq)
             self.auth_begin_rv = auth_begin_rv
+            self.precert_rv = precert_rv
             self.expect_pw = expect_pw
             self.expect_pw_rv = expect_pw_rv
             self.expect_2fa = expect_2fa
@@ -1445,8 +1447,8 @@ class TestAcceptConnect:
                 io.control(0, gensio.GENSIO_CONTROL_SET,
                        gensio.GENSIO_CONTROL_CERT_AUTH, self.CA)
                 return gensio.GE_NOTSUP
-            return gensio.GE_NOTSUP
-        except Exceptions as e:
+            return self.precert_rv
+        except Exception as e:
             self.exception("read_callback: Unknown exception" + str(e))
 
     def password_verify(self, acc, io, password):
@@ -1472,6 +1474,34 @@ class TestAcceptConnect:
             return self.expect_2fa_rv
         except Exception as e:
             self.exception("verify_2fa: Unknown exception" + str(e))
+
+def check_certauth_login(o, name, accopts, conopts, allowed, **kwargs):
+    """Log in with certauth and check the result.  This does not use ssl,
+    so only certauth can refuse the login.
+
+    accopts and conopts are the certauth options for the server and the
+    client.  If allowed is False, raise an exception if the client gets
+    in.  The other arguments are passed to TestAcceptConnect.
+    """
+    print("  " + name)
+    # There is no ssl to get the server certificate from.
+    base = "certauth(allow-unencrypted,servercert=%s/cert.pem," % keydir
+    acc = base + "%s),tcp,localhost,0" % accopts
+    con = base + "username=test1,%s),tcp,localhost," % conopts
+    try:
+        TestAcceptConnect(o, acc, acc, con, do_small_test, timeout = 10000,
+                          **kwargs)
+    except Exception as E:
+        s = str(E)
+        # We can race and get any of these.
+        if (allowed or
+            not (s.endswith("Communication error") or
+                 s.endswith("Authentication tokens rejected") or
+                 s.endswith("Remote end closed connection"))):
+            raise
+        return
+    if not allowed:
+        raise Exception("%s: The login was not refused" % name)
 
 class TestConCon:
     def __init__(self, o, io1, io2, tester, name,
