@@ -1293,6 +1293,13 @@ finish_auth(struct auth_data *auth)
 	return GE_AUTHREJECT;
     }
 
+    if (!pw_login && !auth->authed_by_cert) {
+	/* certauth lets these through because of allow-authfail. */
+	log_event(LOG_ERR, "No valid certificate for %s, passwords disabled",
+		  auth->username);
+	return GE_AUTHREJECT;
+    }
+
     if (!gensio_is_authenticated(auth->rem_io) || req_pw ||
 		pam_cert_auth_progname) {
 	int tries = 3;
