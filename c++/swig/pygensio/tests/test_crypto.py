@@ -32,7 +32,7 @@ class Crypto_Refl_Acc_EvHnd(Refl_Acc_EvHnd):
     def password_verify(self, g, password):
         if password != "jkl":
             raise Exception("password mismatch in password_verify")
-        return pygensio.GE_NOTSUP
+        return 0
 
     def request_password(self, g, maxsize):
         return (0, "jkl")
@@ -68,7 +68,7 @@ class Crypto_EvHnd(EvHnd):
     def password_verify(self, password):
         if password != "jkl":
             raise Exception("password mismatch in password_verify")
-        return pygensio.GE_NOTSUP
+        return 0
 
     def request_password(self, maxsize):
         return (0, "jkl")

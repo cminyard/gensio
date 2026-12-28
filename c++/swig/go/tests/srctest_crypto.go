@@ -49,7 +49,7 @@ func (r *CryptoReflector) PasswordVerify(g gensio.Gensio, password string) int {
 	if password != "jkl" {
 		panic("Password mismatch")
 	}
-	return gensio.GE_NOTSUP
+	return 0
 }
 
 func (r *CryptoReflector) RequestPassword(g gensio.Gensio,
@@ -89,7 +89,7 @@ func (r *CryptoEvFuncs) PasswordVerify(password string) int {
 	if password != "jkl" {
 		panic("Password mismatch")
 	}
-	return gensio.GE_NOTSUP
+	return 0
 }
 
 func (r *CryptoEvFuncs) RequestPassword(maxsize uint64) (int, string) {
