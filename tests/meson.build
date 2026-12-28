@@ -70,7 +70,7 @@ python_tests = [
     'test_syncio.py', 'test_unix_accept_connect.py', 'test_echo_gensio.py',
     'test_echo_device.py', 'test_serial_pipe_device.py', 'test_accept_tcp.py',
     'test_accept_udp.py', 'test_accept_sctp.py', 'test_accept_ssl_tcp.py',
-    'test_ssl_reopen.py',
+    'test_ssl_other_error.py', 'test_ssl_reopen.py',
     'test_accept_certauth_tcp.py', 'test_accept_mux_tcp.py', 'test_telnet.py',
     'test_modemstate.py', 'test_stdio_basic.py', 'test_stdio_basic_stderr.py',
     'test_stdio_small.py', 'test_tcp_small.py', 'test_tcp_urgent.py',

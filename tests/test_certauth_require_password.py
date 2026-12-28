@@ -25,5 +25,15 @@ for rv in (gensio.GE_CERTINVALID, gensio.GE_NOTSUP):
                          cert + ",enable-password,password=wrong", False,
                          expect_pw = "wrong", expect_pw_rv = rv)
 
+# The password can't replace the certificate, not even with
+# enable-password.
+for (name, clicert) in (("No certificate", ""),
+                        ("Unknown certificate", "cert=%s/cert.pem,key=%s/key.pem,"
+                         % (keydir, keydir))):
+    for opt in ("", ",enable-password"):
+        check_certauth_login(o, name + ", right password" + opt, accopts + opt,
+                             clicert + "enable-password,password=right", False,
+                             expect_pw = "right", expect_pw_rv = 0)
+
 del o
 test_shutdown()

@@ -28,6 +28,7 @@ def check_cert(name, val_2fa_rv, allowed):
 
 check_password("Right password, right 2fa", 0, 0, True)
 check_password("Wrong password, right 2fa", gensio.GE_CERTINVALID, 0, False)
+check_password("Unhandled password, right 2fa", gensio.GE_NOTSUP, 0, False)
 check_password("Right password, wrong 2fa", 0, gensio.GE_CERTINVALID, False)
 check_password("Right password, unhandled 2fa", 0, gensio.GE_NOTSUP, False)
 check_cert("Valid certificate, right 2fa", 0, True)

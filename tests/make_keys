@@ -45,3 +45,11 @@ openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout clientkey.pem \
 openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout badclientkey.pem \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=gensio.org/emailAddress=ser2net@ser2net.org" \
 	-out badclientcert.pem
+
+# Self-signed RSA certificate for the client.  A bad signature with RSA
+# leaves errors in the OpenSSL error queue, with ed25519 it does not.
+
+openssl req -newkey rsa:2048 -nodes -x509 -days 10000 -keyout clientrsakey.pem \
+	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=gensio.org/emailAddress=ser2net@ser2net.org" \
+	-out clientrsacert.pem
+openssl genrsa -out badclientrsakey.pem 2048
