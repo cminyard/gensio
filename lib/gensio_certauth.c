@@ -346,6 +346,14 @@ enum certauth_elements {
 /* The application refused the connection, allow-authfail doesn't matter. */
 #define CERTAUTH_RESULT_ERR	3
 
+/*
+ * A server that supports version 5 ends its challenge with this if the
+ * other end says it is older.  The challenge is signed, so something in
+ * the middle cannot remove it to hide that both ends have version 5.
+ */
+#define CERTAUTH_DOWNGRADE_MARK	"gensioV5"
+#define CERTAUTH_DOWNGRADE_LEN	8
+
 /* Request a password. */
 #define CERTAUTH_PASSWORD_TYPE_REQ	1
 /* Don't send a password, just send dummy data. */
@@ -1305,6 +1313,10 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    sfilter->pending_err = GE_IOERR;
 	    break;
 	}
+	if (sfilter->version < 5 && sfilter->my_version >= 5)
+	    memcpy(sfilter->challenge_data + sfilter->challenge_data_size
+		   - CERTAUTH_DOWNGRADE_LEN,
+		   CERTAUTH_DOWNGRADE_MARK, CERTAUTH_DOWNGRADE_LEN);
 	certauth_write(sfilter, sfilter->challenge_data,
 		       sfilter->challenge_data_size);
 	if (sfilter->version >= 2 && sfilter->len_aux && sfilter->val_aux) {
@@ -1328,6 +1340,16 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 			"Remote server didn't send challenge data or version");
 	    sfilter->pending_err = GE_DATAMISSING;
 	    break;
+	}
+	if (sfilter->version < 5 && sfilter->my_version >= 5
+		&& sfilter->challenge_data_size >= CERTAUTH_DOWNGRADE_LEN
+		&& memcmp(sfilter->challenge_data + sfilter->challenge_data_size
+			  - CERTAUTH_DOWNGRADE_LEN,
+			  CERTAUTH_DOWNGRADE_MARK,
+			  CERTAUTH_DOWNGRADE_LEN) == 0) {
+	    gca_log_err(sfilter, "Something changed the version");
+	    sfilter->pending_err = GE_AUTHREJECT;
+	    goto finish_result;
 	}
 
 	/*
