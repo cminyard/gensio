@@ -75,6 +75,7 @@ python_tests = [
     'test_stdio_small.py', 'test_tcp_small.py', 'test_tcp_urgent.py',
     'test_pty_basic.py', 'test_sctp_small.py', 'test_sctp_streams.py',
     'test_sctp_oob.py', 'test_telnet_small.py', 'test_ipmisol_small.py',
+    'test_telnet_negotiate.py',
     'test_ipmisol_large.py', 'test_rs485.py', 'test_tcp_accept_connect.py',
     'test_udp_accept_connect.py', 'test_sctp_accept_connect.py',
     'test_telnet_tcp_accept_connect.py', 'test_ssl_tcp_accept_connect.py',
