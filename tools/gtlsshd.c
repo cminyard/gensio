@@ -3673,7 +3673,9 @@ main(int argc, char *argv[])
 	    return 1;
     }
 
+#ifndef _WIN32
     orig_gid = getgid();
+#endif
 
     start_log(debug);
     log_event(LOG_NOTICE, "gtlsshd startup");
