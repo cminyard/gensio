@@ -357,6 +357,9 @@ struct auth_data {
     struct local_ports *locport;
 };
 
+static int switch_effective_user(struct auth_data *auth);
+static int switch_from_effective_user(struct auth_data *auth);
+
 static void
 auth_lock(struct auth_data *auth)
 {
@@ -800,8 +803,10 @@ static void
 handle_remote_socket(struct per_con_info *pcinfo,
 		     unsigned char *msg, unsigned int msglen)
 {
+    struct auth_data *auth = pcinfo->auth;
     char service[5], *accepter;
     unsigned int len;
+    int err;
 
     if (msglen < 5)
 	return;
@@ -817,7 +822,17 @@ handle_remote_socket(struct per_con_info *pcinfo,
 	log_event(LOG_ERR, "Unknown accepter type: %s", accepter);
 	return;
     }
+
+    err = switch_effective_user(auth);
+    if (err) {
+	log_event(LOG_ERR, "User switch for remote port failed");
+	return;
+    }
+
     add_local_port(pcinfo->auth->locport, accepter, service, accepter);
+    err = switch_from_effective_user(auth);
+    if (err)
+	log_event(LOG_ERR, "User switch back for remote port failed");
 }
 
 /*
