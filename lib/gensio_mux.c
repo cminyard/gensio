@@ -259,6 +259,8 @@ struct mux_inst {
     bool wr_ready; /* Also true if chan == muxdata->sending_chan. */
 
     bool in_wrlist;
+
+    /* On the list of channels to be opened. */
     bool in_open_chan;
 
     struct gensio_link link;
@@ -767,7 +769,7 @@ mux_firstchan(struct mux_data *muxdata)
 
     gensio_list_for_each(&muxdata->chans, l) {
 	chan = gensio_container_of(l, struct mux_inst, link);
-	if (chan->state != MUX_INST_CLOSED &&
+	if (chan->state != MUX_INST_CLOSED && !chan->freed &&
 		chan->state != MUX_INST_PENDING_OPEN)
 	    return chan;
     }
@@ -1222,7 +1224,7 @@ static void
 muxc_set_read_callback_enable(struct mux_inst *chan, bool enabled)
 {
     mux_lock(chan->mux);
-    if (chan->read_enabled != enabled) {
+    if (chan->read_enabled != enabled && !chan->close_called) {
 	chan->read_enabled = enabled;
 	if (enabled)
 	    chan_sched_deferred_op(chan);
@@ -1234,7 +1236,7 @@ static void
 muxc_set_write_callback_enable(struct mux_inst *chan, bool enabled)
 {
     mux_lock(chan->mux);
-    if (chan->write_ready_enabled != enabled) {
+    if (chan->write_ready_enabled != enabled && !chan->close_called) {
 	chan->write_ready_enabled = enabled;
 	if (enabled)
 	    chan_sched_deferred_op(chan);
@@ -1292,6 +1294,11 @@ muxc_close_nolock(struct mux_inst *chan,
 	return GE_NOTREADY;
     }
 
+    /* No read or write callbacks after a close. */
+    chan->close_called = true;
+    chan->read_enabled = false;
+    chan->write_ready_enabled = false;
+
     chan_ref(chan);
     chan->close_done = close_done;
     chan->close_data = close_data;
@@ -1320,13 +1327,18 @@ muxc_free(struct mux_inst *chan)
     struct mux_data *muxdata = chan->mux;
 
     mux_lock_and_ref(muxdata);
+    /* The user data may be gone when this returns, no more callbacks. */
+    chan->freed = true;
+    chan->close_called = true;
+    chan->read_enabled = false;
+    chan->write_ready_enabled = false;
+    chan->open_done = NULL;
     if (chan->in_newchannel) {
 	chan->in_newchannel = 2;
 	goto out_deref;
     }
 
     switch (chan->state) {
-    case MUX_INST_IN_REM_CLOSE:
     case MUX_INST_IN_CLOSE:
     case MUX_INST_IN_CLOSE_FINAL:
     case MUX_INST_IN_OPEN_CLOSE:
@@ -1340,6 +1352,11 @@ muxc_free(struct mux_inst *chan)
 
     case MUX_INST_OPEN:
     case MUX_INST_IN_OPEN:
+    case MUX_INST_IN_REM_CLOSE:
+	/*
+	 * For IN_REM_CLOSE the close message may still be waiting to be
+	 * sent, so the channel has to stay until that is done.
+	 */
 	muxc_close_nolock(chan, NULL, NULL);
 	assert(chan->refcount > 1);
 	break;
@@ -2382,7 +2399,8 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		    proto_err_str = "Invalid channel state on open response";
 		    goto protocol_err;
 		}
-		if (chan->in_open_chan || chan->send_new_channel) {
+		if (chan->in_open_chan || chan->send_new_channel
+			|| muxdata->sending_chan == chan) {
 		    /*
 		     * Still in a list to be sent, there is nothing to
 		     * answer.
@@ -2404,7 +2422,6 @@ mux_child_read(struct mux_data *muxdata, int ierr,
 		    goto protocol_err;
 		}
 		chan->errcode = gensio_buf_to_u16(muxdata->hdr + 10);
-		muxdata->sending_chan = NULL;
 
 		assert(muxdata->opencount > 0);
 		muxdata->opencount--;
