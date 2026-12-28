@@ -1404,7 +1404,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	    /* Already authenticated, just do the dummy password. */
 	    goto try_password;
 	if (!sfilter->cert) {
-	    if (!sfilter->enable_password)
+	    if (!sfilter->enable_password || sfilter->require_password)
 		/* Make sure it fails, but go through the motions. */
 		sfilter->result = CERTAUTH_RESULT_FAILURE;
 
@@ -1421,7 +1421,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	     * The remote end does not have the key, so the certificate
 	     * means nothing.  Don't show it to the application.
 	     */
-	    if (!sfilter->enable_password)
+	    if (!sfilter->enable_password || sfilter->require_password)
 		/* Make sure it fails, but go through the motions. */
 		sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    goto try_password;
@@ -1671,7 +1671,7 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	memset(sfilter->password, 0, sfilter->password_len);
 	if (!err) {
 	    sfilter->result = CERTAUTH_RESULT_SUCCESS;
-	} else if (err == GE_CERTINVALID) {
+	} else if (err == GE_CERTINVALID || err == GE_NOTSUP) {
 	    gca_log_err(sfilter, "Application rejected password");
 	    sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    goto finish_result;
