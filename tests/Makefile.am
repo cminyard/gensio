@@ -18,6 +18,7 @@ PYTESTS = test_syncio.py \
 	test_accept_mux_tcp.py test_telnet.py test_modemstate.py \
 	test_stdio_basic.py test_stdio_basic_stderr.py test_stdio_small.py \
 	test_tcp_small.py test_tcp_urgent.py test_pty_basic.py \
+	test_xlt.py \
 	test_sctp_small.py test_sctp_streams.py test_sctp_oob.py \
 	test_telnet_small.py test_ipmisol_small.py test_ipmisol_large.py \
 	test_telnet_negotiate.py \
