@@ -74,7 +74,6 @@
 #include "utils.h"
 #include "gtlssh.h"
 
-
 /* Global config options. */
 static const char *progname;
 static unsigned int debug;
@@ -1188,12 +1187,12 @@ switch_effective_user(struct auth_data *auth)
 	log_event(LOG_ERR, "initgroups failed: %s", strerror(errno));
 	return GE_PERM;
     }
-    err = setregid(-1, auth->gid);
+    err = setegid(auth->gid);
     if (err) {
 	log_event(LOG_ERR, "setgid failed: %s", strerror(errno));
 	return err;
     }
-    err = setreuid(-1, auth->uid);
+    err = seteuid(auth->uid);
     if (err) {
 	err2 = setegid(orig_gid);
 	if (err2)
