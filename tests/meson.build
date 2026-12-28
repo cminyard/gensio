@@ -89,6 +89,7 @@ python_tests = [
     'test_mux_errors.py',
     'test_relpkt_large.py', 'test_udp_nocon.py', 'test_conacc.py',
     'test_mdns.py', 'test_ipmisol.py', 'test_perf.py', 'test_trace.py',
+    'test_relpkt_errors.py',
     'test_file.py', 'test_dummy.py', 'test_ax25_small.py',
     'test_ax25_basics.py', 'test_script.py', 'test_ratelimit.py',
     'test_parmlog.py', 'test_serial_break.py', 'test_chardelay.py',
