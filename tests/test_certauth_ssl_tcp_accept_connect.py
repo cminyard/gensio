@@ -54,7 +54,6 @@ TestAcceptConnect(o,
                   val_2fa = "Hello There")
 
 print("Normal certificate")
-exc = False
 TestAcceptConnect(o,
        ("certauth(CA=%s/clientcert.pem),ssl(key=%s/key.pem,cert=%s/cert.pem),tcp,localhost,0" %
         (keydir, keydir, keydir)),
@@ -63,6 +62,46 @@ TestAcceptConnect(o,
        ("certauth(key=%s/clientkey.pem,cert=%s/clientcert.pem),ssl(CA=%s/CA.pem),tcp,localhost," %
         (keydir, keydir, keydir)),
                   do_small_test)
+
+print("No user certificate")
+exc = False
+try:
+    TestAcceptConnect(o,
+       ("certauth(CA=%s/clientcert.pem),ssl(key=%s/key.pem,cert=%s/cert.pem),tcp,localhost,0" %
+        (keydir, keydir, keydir)),
+       ("certauth(CA=%s/clientcert.pem),ssl(key=%s/key.pem,cert=%s/cert.pem),tcp,localhost,0" %
+        (keydir, keydir, keydir)),
+       ("certauth(),ssl(CA=%s/CA.pem),tcp,localhost," %
+        (keydir)),
+                  do_small_test)
+except Exception as e:
+    if str(e) != "gensio:open_s: Authentication tokens rejected":
+        raise Exception("Unexpected exception: '%s'" % str(e))
+    exc = True
+    pass
+if not exc:
+    raise Exception("Did not get expected exception")
+print("  Success!")
+
+print("Bad server certificate")
+exc = False
+try:
+    TestAcceptConnect(o,
+       ("certauth(CA=%s/clientcert.pem),ssl(key=%s/key.pem,cert=%s/cert.pem),tcp,localhost,0" %
+        (keydir, keydir, keydir)),
+       ("certauth(CA=%s/clientcert.pem),ssl(key=%s/key.pem,cert=%s/cert.pem),tcp,localhost,0" %
+        (keydir, keydir, keydir)),
+       ("certauth(key=%s/clientkey.pem,cert=%s/clientcert.pem,servercert=%s/badcert.pem),ssl(CA=%s/CA.pem),tcp,localhost," %
+        (keydir, keydir, keydir, keydir)),
+                  do_small_test)
+except Exception as e:
+    if str(e) != "gensio:open_s: Authentication tokens rejected":
+        raise Exception("Unexpected exception: '%s'" % str(e))
+    exc = True
+    pass
+if not exc:
+    raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Bad SSL certificate")
 exc = False
@@ -82,6 +121,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Bad user certificate")
 exc = False
@@ -101,6 +141,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Bad user certificate with good password")
 TestAcceptConnect(o,
@@ -129,6 +170,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Good user certificate with no password but required")
 exc = False
@@ -148,6 +190,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Good user certificate with bad password required")
 exc = False
@@ -167,6 +210,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Password when disabled")
 exc = False
@@ -186,6 +230,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 print("Password when disabled with bad certificate")
 exc = False
@@ -205,6 +250,7 @@ except Exception as e:
     pass
 if not exc:
     raise Exception("Did not get expected exception")
+print("  Success!")
 
 del o
 test_shutdown()

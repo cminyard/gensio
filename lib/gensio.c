@@ -2691,6 +2691,13 @@ struct gensio_def_entry builtin_defaults[] = {
      */
     { "con-timeout",	GENSIO_DEFAULT_INT,	.def.intval = 60 },
 
+    /*
+     * For certauth.
+     */
+    { "servercert",	GENSIO_DEFAULT_STR,	.def.strval = NULL },
+    { "minver",		GENSIO_DEFAULT_INT,	.def.intval = 0 },
+    { "myver",		GENSIO_DEFAULT_INT,	.def.intval = 0 },
+
     /* For mdns */
     { "name",		GENSIO_DEFAULT_STR,	.def.strval = NULL },
     { "type",		GENSIO_DEFAULT_STR,	.def.strval = NULL },

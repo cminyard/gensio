@@ -10,35 +10,38 @@ cd ca
 # that off.
 export MSYS2_ARG_CONV_EXCL="*"
 
-openssl req -newkey rsa:2048 -nodes -x509 -days 10000 -keyout CA.key \
+KEYT=rsa:2048
+KEYT=ed25519
+
+openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout CA.key \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=ser2net.admin/emailAddress=ser2net@ser2net.org" \
 	-out CA.pem
 
 # Sign the key with the CA
 
-openssl req -newkey rsa:2048 -nodes -keyout key.pem \
+openssl req -newkey $KEYT -nodes -keyout key.pem \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=ser2net.org/emailAddress=ser2net@ser2net.org" \
 	-out key.csr
 openssl x509 -req -in key.csr -CA CA.pem -CAkey CA.key -CAcreateserial -out cert.pem
 
 # Now create a CA and key for testing invalid operations.
 
-openssl req -newkey rsa:2048 -nodes -x509 -days 10000 -keyout badCA.key \
+openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout badCA.key \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=ser2net.admin/emailAddress=ser2net@ser2net.org" \
 	-out badCA.pem
-openssl req -newkey rsa:2048 -nodes -keyout badkey.pem \
+openssl req -newkey $KEYT -nodes -keyout badkey.pem \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=ser2net.org/emailAddress=ser2net@ser2net.org" \
 	-out badkey.csr
 openssl x509 -req -in badkey.csr -CA badCA.pem -CAkey badCA.key -CAcreateserial -out badcert.pem
 
 # Self-signed certificate for the client
 
-openssl req -newkey rsa:2048 -nodes -x509 -days 10000 -keyout clientkey.pem \
+openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout clientkey.pem \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=gensio.org/emailAddress=ser2net@ser2net.org" \
 	-out clientcert.pem
 
 # Invalid Self-signed certificate for the testing bad operations.
 
-openssl req -newkey rsa:2048 -nodes -x509 -days 10000 -keyout badclientkey.pem \
+openssl req -newkey $KEYT -nodes -x509 -days 10000 -keyout badclientkey.pem \
 	-subj "/C=US/ST=Texas/O=ser2net/OU=test/CN=gensio.org/emailAddress=ser2net@ser2net.org" \
 	-out badclientcert.pem

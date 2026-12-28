@@ -1326,6 +1326,26 @@ specified, the certificate is expected to be in the key file.  Note
 that setting this to an empty string disables it, so you can override
 a default value if necessary.
 .TP
+.B servercert=<filename>
+In version 5 and later of the protocol, the server certificate is
+added to the signed data.  This prevents a man-in-the-middle attack
+where a rogue server can send the signed data request to a client
+while connecting to the proper server.  Normally certauth fetches this
+certificate from a child gensio (generally ssl).  However, in certain
+situations and for testing the child doesn't have this certificate, so
+allow it to be specified.
+.TP
+.B minver=<number>
+Specify the minimum version of the protocol to use.  Be careful with
+this, older versions were replaced because they had security issues.
+This can be used to provide temporary backwards compatibility.
+Setting this to zero takes the default, 1 forces the most current
+version, and any other value sets the version.
+.TP
+.B myver=<number>
+Set the version of the protocol to use on this side.  Do not do this
+unless you really need it, this is primarily for testing.
+.TP
 .B username=<name>
 Specify a username to authenticate with on the remote end.  This is
 required for the client.  It is ignored on the server.
