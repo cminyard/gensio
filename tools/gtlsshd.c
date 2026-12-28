@@ -1976,20 +1976,6 @@ static const char *more_groups[] = {
 };
 
 static int
-switch_effective_user(struct auth_data *auth)
-{
-    /* FIXME - figure out what to do here on Windows. */
-    return 0;
-}
-
-static int
-switch_from_effective_user(struct auth_data *auth)
-{
-    /* FIXME - figure out what to do here on Windows. */
-    return 0;
-}
-
-static int
 switch_real_user(struct auth_data *auth)
 {
     DWORD err;
@@ -2060,6 +2046,19 @@ switch_from_real_user(struct auth_data *auth)
     }
     return 0;
 }
+
+static int
+switch_effective_user(struct auth_data *auth)
+{
+    return switch_real_user(auth);
+}
+
+static int
+switch_from_effective_user(struct auth_data *auth)
+{
+    return switch_from_real_user(auth);
+}
+
 
 static int
 setup_auth(struct auth_data *auth)
