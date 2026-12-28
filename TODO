@@ -1,5 +1,8 @@
 This is a random-ish list of things that might be done.
 
+Set the default minimum certauth version to the current version after
+giving people a time to transition.
+
 Limit the number of unauthenticated connections in gtlsshd for Windows.
 
 gensiostack_ok() in gensio_mdns.c might need to check for options as

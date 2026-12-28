@@ -38,11 +38,14 @@ struct gensio_certauth_filter_data {
     char *CAfilepath;
     char *keyfile;
     char *certfile;
+    char *servercertfile;
     char *username;
     char *password;
     char *service;
     char *val_2fa;
     unsigned int len_2fa;
+    unsigned int min_version;
+    unsigned int my_version;
     bool allow_authfail;
     bool use_child_auth;
     bool enable_password;
@@ -73,115 +76,7 @@ struct gensio_certauth_filter_data {
 #include <gensio/gensio_class.h>
 #include <gensio/gensio_os_funcs.h>
 
-/* Also in gensio_filter_ssl.c. */
-static int
-gensio_cert_get_name(X509 *cert, char *data, gensiods *datalen)
-{
-    char *nidstr = NULL, *end;
-    int index = -1, len, tlen, nid;
-    int datasize;
-    const X509_NAME *nm;
-    const X509_NAME_ENTRY *e;
-    const ASN1_STRING *as;
-    unsigned char *strobj;
-    int strobjlen;
-    const ASN1_OBJECT *obj;
-
-    if (!cert)
-	return GE_NOCERT;
-    datasize = *datalen;
-    index = strtol(data, &end, 0);
-    if (*end == ',')
-	nidstr = end + 1;
-    else if (*end)
-	return GE_CERTINVALID;
-    nm = X509_get_subject_name(cert);
-    if (nidstr) {
-	nid = OBJ_sn2nid(nidstr);
-	if (nid == NID_undef) {
-	    nid = OBJ_ln2nid(data);
-	    if (nid == NID_undef)
-		return GE_CERTINVALID;
-	}
-	index = X509_NAME_get_index_by_NID(nm, nid, index);
-	if (index < 0)
-	    return GE_NOTFOUND;
-    }
-    e = X509_NAME_get_entry(nm, index);
-    if (!e)
-	return GE_NOTFOUND;
-    obj = X509_NAME_ENTRY_get_object(e);
-    nid = OBJ_obj2nid(obj);
-    len = snprintf(data, datasize, "%d,%s,", index, OBJ_nid2sn(nid));
-    as = X509_NAME_ENTRY_get_data(e);
-    strobjlen = ASN1_STRING_to_UTF8(&strobj, as);
-    if (strobjlen < 0)
-	return GE_NOMEM;
-    tlen = strobjlen;
-    if (len + 1 < datasize) {
-	if (strobjlen > datasize - len - 1)
-	    strobjlen = datasize - len - 1;
-	memcpy(data + len, strobj, strobjlen);
-	data[strobjlen + len] = '\0';
-    }
-    len += tlen;
-    OPENSSL_free(strobj);
-    *datalen = len;
-    return 0;
-}
-
-/* Also in gensio_filter_ssl.c. */
-static int
-gensio_cert_to_buf(X509 *cert, char *buf, gensiods *buflen)
-{
-    BIO *mbio;
-    BUF_MEM *bptr;
-    gensiods len = *buflen, copylen;
-
-    mbio = BIO_new(BIO_s_mem());
-    if (!mbio)
-	return GE_NOMEM;
-
-    if (PEM_write_bio_X509(mbio, cert) == 0) {
-	BIO_free(mbio);
-	return GE_IOERR;
-    }
-
-    BIO_get_mem_ptr(mbio, &bptr);
-    *buflen = bptr->length;
-    copylen = len;
-    if (copylen > bptr->length)
-	copylen = bptr->length;
-    memcpy(buf, bptr->data, copylen);
-    if (len > copylen)
-	buf[copylen] = '\0';
-    BIO_free(mbio);
-    return 0;
-}
-
-/* Also in gensio_filter_ssl.c. */
-static int
-gensio_cert_fingerprint(X509 *cert, char *buf, gensiods *buflen)
-{
-    gensiods len = *buflen, clen;
-    unsigned int i, n, l;
-    unsigned char md[EVP_MAX_MD_SIZE];
-
-    if (X509_digest(cert, EVP_sha1(), md, &n) == 0)
-	return GE_NOMEM;
-
-    clen = snprintf(buf, len, "%2.2X", md[0]);
-    for (i = 1; i < n; i++) {
-	if (clen >= len)
-	    l = 0;
-	else
-	    l = len - clen;
-
-	clen += snprintf(buf + clen, l, ":%2.2X", md[i]);
-    }
-    *buflen = clen;
-    return 0;
-}
+#include "gensio_common_ssl_funcs.h"
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
 #define X509_up_ref(x) CRYPTO_add(&x->references, 1, CRYPTO_LOCK_X509)
@@ -201,7 +96,8 @@ static void EVP_MD_CTX_free(EVP_MD_CTX *c)
 
 #define GENSIO_CERTAUTH_DATA_SIZE	2048
 #define GENSIO_CERTAUTH_CHALLENGE_SIZE	32
-#define GENSIO_CERTAUTH_VERSION		4
+#define GENSIO_CERTAUTH_VERSION		5
+#define GENSIO_CERTAUTH_DEFAULT_MIN_VERSION 4
 
 /*
  * Passwords are always sent in this size buffer to keep an attacker
@@ -478,6 +374,9 @@ struct certauth_filter {
     /* My version number, may be lowered due to openssl capabilities. */
     unsigned int my_version;
 
+    /* The minimum version number we will accept. */
+    unsigned int min_version;
+
     /* Result from the server or local verification. */
     unsigned int result;
 
@@ -536,6 +435,15 @@ struct certauth_filter {
     EVP_PKEY *pkey;
     X509_STORE *verify_store;
 
+    struct gensio *child;
+    unsigned char *servercert;
+    gensiods servercert_len;
+    /*
+     * Certificate was allocated at startup, not fetched from the
+     * remote, so only free it on the final free, not on cleanup.
+     */
+    bool servercert_supplied;
+
     bool allow_authfail;
 
     BUF_MEM cert_buf_mem;
@@ -572,6 +480,16 @@ static void certauth_unlock(struct certauth_filter *sfilter);
 /*
  * This function releases and reclaims the lock, so it can only be
  * called in places where this is ok.
+ *
+ * NOTE: Be careful using the version that set do_ssl_err.  The
+ * function you are printing the error for *MUST* say that you use
+ * ERR_get_error().  Otherwise you may mess up other things error
+ * reporting.
+ *
+ * And if you get an error from a function that sets ERR_get_error(),
+ * you *MUST* call ERR_get_error() to retrieve the error or SSL will
+ * pick up the error.  You can do this by calling the gca_logx_xxx
+ * functions.
  */
 static void
 gca_vlog(struct certauth_filter *f, enum gensio_log_levels l,
@@ -808,9 +726,9 @@ certauth_verify_cert(struct certauth_filter *sfilter)
     certauth_lock(sfilter);
     if (rv == GE_NOTSUP) {
 	if (verify_err != X509_V_OK) {
-	    gca_logs_info(sfilter,
-			  "Remote peer certificate verify failed: %s",
-			  X509_verify_cert_error_string(verify_err));
+	    gca_log_info(sfilter,
+			 "Remote peer certificate verify failed: %s",
+			 X509_verify_cert_error_string(verify_err));
 	    if (sfilter->require_password) {
 		/* require-password requires the certificate to pass. */
 		rv = 0;
@@ -847,7 +765,7 @@ certauth_add_cert(struct certauth_filter *sfilter)
     BIO_set_mem_buf(sfilter->cert_bio, &sfilter->cert_buf_mem, BIO_NOCLOSE);
     BIO_set_flags(sfilter->cert_bio, 0);
     if (PEM_write_bio_X509(sfilter->cert_bio, sfilter->cert) == 0) {
-	gca_logs_err(sfilter, "Failure writing cert to network");
+	gca_log_err(sfilter, "Failure writing cert to network");
 	return GE_TOOBIG;
     }
     sfilter->write_buf_len += sfilter->cert_buf_mem.length;
@@ -868,7 +786,7 @@ certauth_get_cert(struct certauth_filter *sfilter)
     BIO_set_flags(sfilter->cert_bio, BIO_FLAGS_MEM_RDONLY);
     sfilter->cert = PEM_read_bio_X509(sfilter->cert_bio, NULL, NULL, NULL);
     if (!sfilter->cert) {
-	gca_logs_err(sfilter, "Failure reading cert from network");
+	gca_log_err(sfilter, "Failure reading cert from network");
 	return GE_NOCERT;
     }
 
@@ -946,6 +864,30 @@ v3_certauth_add_challenge_rsp(struct certauth_filter *sfilter)
     goto out;
 }
 
+/* Return the data to sign/verify for the challenge. */
+static unsigned char *
+get_sig_data(struct certauth_filter *sfilter, gensiods *len)
+{
+    unsigned char *to_sign;
+    gensiods to_sign_size;
+
+    to_sign_size = sfilter->challenge_data_size + sfilter->service_len;
+    if (sfilter->version > 4 && sfilter->my_version > 4 && sfilter->servercert)
+	to_sign_size += sfilter->servercert_len;
+    to_sign = sfilter->o->zalloc(sfilter->o, to_sign_size);
+    if (!to_sign)
+	return NULL;
+    memcpy(to_sign, sfilter->challenge_data, sfilter->challenge_data_size);
+    memcpy(to_sign + sfilter->challenge_data_size,
+	   sfilter->service, sfilter->service_len);
+    if (sfilter->version > 4 && sfilter->my_version > 4 && sfilter->servercert)
+	memcpy(to_sign + sfilter->challenge_data_size + sfilter->service_len,
+	       sfilter->servercert, sfilter->servercert_len);
+
+    *len = to_sign_size;
+    return to_sign;
+}
+
 static int
 certauth_add_challenge_rsp(struct certauth_filter *sfilter)
 {
@@ -975,15 +917,11 @@ certauth_add_challenge_rsp(struct certauth_filter *sfilter)
 	return GE_NOMEM;
     }
 
-    to_sign_size = sfilter->challenge_data_size + sfilter->service_len;
-    to_sign = o->zalloc(o, to_sign_size);
+    to_sign = get_sig_data(sfilter, &to_sign_size);
     if (!to_sign) {
-	gca_logs_err(sfilter, "challeng data allocation failed");
+	gca_log_err(sfilter, "challenge data allocation failed");
 	goto out_nomem;
     }
-    memcpy(to_sign, sfilter->challenge_data, sfilter->challenge_data_size);
-    memcpy(to_sign + sfilter->challenge_data_size,
-	   sfilter->service, sfilter->service_len);
 
     if (!EVP_DigestSignInit(sign_ctx, NULL, digest, NULL, sfilter->pkey)) {
 	gca_logs_err(sfilter, "Digest signature init failed");
@@ -1059,7 +997,7 @@ v3_certauth_check_challenge(struct certauth_filter *sfilter)
 	sfilter->response_result = CERTAUTH_RESULT_SUCCESS;
     } else {
 	sfilter->response_result = CERTAUTH_RESULT_FAILURE;
-	gca_logs_info(sfilter, "Challenge verify failed");
+	gca_log_info(sfilter, "Challenge verify failed");
     }
 
     rv = 0;
@@ -1093,19 +1031,15 @@ certauth_check_challenge(struct certauth_filter *sfilter)
 	return GE_NOMEM;
     }
 
-    to_sign_size = sfilter->challenge_data_size + sfilter->service_len;
-    to_sign = o->zalloc(o, to_sign_size);
+    to_sign = get_sig_data(sfilter, &to_sign_size);
     if (!to_sign) {
-	gca_logs_err(sfilter, "challeng data allocation failed");
+	gca_log_err(sfilter, "challenge data allocation failed");
 	goto out_nomem;
     }
-    memcpy(to_sign, sfilter->challenge_data, sfilter->challenge_data_size);
-    memcpy(to_sign + sfilter->challenge_data_size,
-	   sfilter->service, sfilter->service_len);
 
     pkey = X509_get_pubkey(sfilter->cert);
     if (!pkey) {
-	gca_logs_err(sfilter, "Getting public key failed");
+	gca_log_err(sfilter, "Getting public key failed");
 	goto out_nomem;
     }
 
@@ -1191,6 +1125,54 @@ set_digest(struct certauth_filter *sfilter)
 	sfilter->digest = sfilter->rsa_md5;
 }
 
+/*
+ * Get the certificate from the child as PEM.
+ */
+static int
+certauth_check_servercert(struct gensio_os_funcs *o, struct gensio *child,
+			  unsigned char **rservercert,
+			  gensiods *rservercert_len)
+{
+    int rv = 0;
+    unsigned char *servercert;
+    gensiods servercert_len;
+
+    if (*rservercert)
+	return 0; /* Already have it. */
+
+    /* Attempt to get it from the child. */
+    servercert_len = 0;
+    rv = gensio_control(child, GENSIO_CONTROL_DEPTH_FIRST, true,
+			GENSIO_CONTROL_CERT, NULL, &servercert_len);
+    if (rv)
+	goto err;
+    if (servercert_len == 0) {
+	rv = GE_CERTINVALID;
+	goto err;
+    }
+    servercert = o->zalloc(o, servercert_len);
+    if (!servercert) {
+	rv = GE_NOERR;
+	goto err;
+    }
+    rv = gensio_control(child, GENSIO_CONTROL_DEPTH_FIRST, true,
+			GENSIO_CONTROL_CERT,
+			(char *) servercert, &servercert_len);
+    if (rv) {
+	o->free(o, servercert);
+	goto err;
+    }
+    *rservercert = servercert;
+    *rservercert_len = servercert_len;
+
+ err:
+    if (rv)
+	gensio_log(o, GENSIO_LOG_ERR,
+		   "Unable to get servercert for certauth: %s",
+		   gensio_err_to_str(rv));
+    return rv;
+}
+
 static int
 certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 		     bool was_timeout)
@@ -1225,6 +1207,13 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 
     switch (sfilter->state) {
     case CERTAUTH_CLIENT_START:
+	rv = certauth_check_servercert(o, sfilter->child,
+				       &sfilter->servercert,
+				       &sfilter->servercert_len);
+	if (rv) {
+	    sfilter->pending_err = rv;
+	    goto finish_result;
+	}
 	sfilter->write_buf_len = 0;
 	certauth_write_byte(sfilter, CERTAUTH_CLIENTHELLO);
 	certauth_write_byte(sfilter, CERTAUTH_VERSION);
@@ -1426,10 +1415,9 @@ certauth_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 	     * The remote end does not have the key, so the certificate
 	     * means nothing.  Don't show it to the application.
 	     */
-	    if (!sfilter->enable_password) {
-		sfilter->pending_err = GE_AUTHREJECT;
-		goto finish_result;
-	    }
+	    if (!sfilter->enable_password)
+		/* Make sure it fails, but go through the motions. */
+		sfilter->result = CERTAUTH_RESULT_FAILURE;
 	    goto try_password;
 	}
 
@@ -1869,6 +1857,10 @@ certauth_handle_new_element(struct certauth_filter *sfilter)
 	    sfilter->version = certauth_buf_to_u16(sfilter->read_buf);
 	    if (!sfilter->version) {
 		gca_log_err(sfilter, "Version was zero");
+		sfilter->pending_err = GE_PROTOERR;
+	    }
+	    if (sfilter->version < sfilter->min_version) {
+		gca_log_err(sfilter, "Remove version was too old");
 		sfilter->pending_err = GE_PROTOERR;
 	    }
 	}
@@ -2346,6 +2338,10 @@ certauth_cleanup(struct gensio_filter *filter)
 	sfilter->len_2fa = 0;
     }
 
+    if (sfilter->servercert && !sfilter->servercert_supplied) {
+	o->free(o, sfilter->servercert);
+	sfilter->servercert = NULL;
+    }
     if (sfilter->val_aux)
 	o->free(o, sfilter->val_aux);
     sfilter->val_aux = NULL;
@@ -2386,6 +2382,8 @@ sfilter_free(struct certauth_filter *sfilter)
 	X509_free(sfilter->cert);
     if (sfilter->sk_ca)
 	sk_X509_pop_free(sfilter->sk_ca, X509_free);
+    if (sfilter->servercert)
+	o->free(o, sfilter->servercert);
     if (sfilter->cert_bio)
 	BIO_free(sfilter->cert_bio);
     if (sfilter->lock)
@@ -2735,9 +2733,14 @@ int gensio_certauth_filter_func(struct gensio_filter *filter, int op,
 
 static int
 gensio_certauth_filter_raw_alloc(struct gensio_os_funcs *o,
+				 struct gensio *child,
+				 unsigned int min_version,
+				 unsigned int my_version,
 				 bool is_client, X509_STORE *store,
 				 X509 *cert, STACK_OF(X509) *sk_ca,
 				 EVP_PKEY *pkey,
+				 unsigned char *servercert,
+				 gensiods servercert_len,
 				 const char *username, const char *password,
 				 const char *val_2fa, gensiods len_2fa,
 				 const char *service,
@@ -2762,15 +2765,19 @@ gensio_certauth_filter_raw_alloc(struct gensio_os_funcs *o,
     sfilter->require_password = require_password;
     sfilter->do_2fa = do_2fa;
     sfilter->con_timeout = con_timeout;
-    sfilter->my_version = GENSIO_CERTAUTH_VERSION;
+    sfilter->my_version = my_version;
+    sfilter->child = child;
+    sfilter->min_version = min_version;
     sfilter->rsa_md5 = EVP_get_digestbyname("ssl3-md5");
     if (!sfilter->rsa_md5) {
 	rv = GE_IOERR;
 	goto out_err;
     }
     sfilter->sha3_512 = EVP_get_digestbyname("sha3-512");
-    if (!sfilter->sha3_512)
-	sfilter->my_version = 2;
+    if (!sfilter->sha3_512) {
+	rv = GE_IOERR;
+	goto out_err;
+    }
 
     if (is_client) {
 	/* Extra byte at the end so it's always nil terminated. */
@@ -2853,6 +2860,9 @@ gensio_certauth_filter_raw_alloc(struct gensio_os_funcs *o,
 
     /* Don't set these until here so sfilter_free() doesn't free them on err. */
     sfilter->cert = cert;
+    sfilter->servercert_supplied = !!servercert;
+    sfilter->servercert = servercert;
+    sfilter->servercert_len = servercert_len;
     sfilter->sk_ca = sk_ca;
     sfilter->pkey = pkey;
     sfilter->verify_store = store;
@@ -2882,6 +2892,8 @@ gensio_certauth_filter_config_free(struct gensio_certauth_filter_data *data)
 	o->free(o, data->keyfile);
     if (data->certfile)
 	o->free(o, data->certfile);
+    if (data->servercertfile)
+	o->free(o, data->servercertfile);
     if (data->password) {
 	memset(data->password, 0, strlen(data->password));
 	o->free(o, data->password);
@@ -2910,6 +2922,7 @@ gensio_certauth_filter_config(struct gensio_pparm_info *p,
     int rv = GE_NOMEM, ival;
     const char *str;
     char *fstr;
+    bool minver_set = false, myver_set = false;
 
     if (!data)
 	return GE_NOMEM;
@@ -2986,6 +2999,20 @@ gensio_certauth_filter_config(struct gensio_pparm_info *p,
 	    data->certfile = gensio_strdup(o, str);
 	    if (!data->certfile)
 		goto out_err;
+	    continue;
+	}
+	if (gensio_pparm_value(p, args[i], "servercert", &str) > 0) {
+	    data->servercertfile = gensio_strdup(o, str);
+	    if (!data->servercertfile)
+		goto out_err;
+	    continue;
+	}
+	if (gensio_pparm_uint(p, args[i], "minver", &data->min_version) > 0) {
+	    minver_set = true;
+	    continue;
+	}
+	if (gensio_pparm_uint(p, args[i], "myver", &data->my_version) > 0) {
+	    myver_set = true;
 	    continue;
 	}
 	if (gensio_pparm_value(p, args[i], "username", &str) > 0) {
@@ -3066,6 +3093,49 @@ gensio_certauth_filter_config(struct gensio_pparm_info *p,
 	    goto out_err;
 	}
     }
+    if (!data->servercertfile) {
+	rv = gensio_get_default(o, "certauth", "servercert", false,
+				GENSIO_DEFAULT_STR, &data->servercertfile,
+				NULL);
+	if (rv) {
+	    gensio_log(o, GENSIO_LOG_ERR,
+		       "Unable to get default server cert for certauth: %s",
+		       gensio_err_to_str(rv));
+	    goto out_err;
+	}
+    }
+    if (!minver_set) {
+	rv = gensio_get_default(o, "certauth", "minver", false,
+				GENSIO_DEFAULT_INT, NULL, &ival);
+	if (rv) {
+	    gensio_log(o, GENSIO_LOG_ERR,
+		       "Unable to get default minimum version certauth: %s",
+		       gensio_err_to_str(rv));
+	    goto out_err;
+	}
+	if (ival < 0) {
+	    gensio_log(o, GENSIO_LOG_ERR,
+		       "Invalid default minimum version: %d", ival);
+	    goto out_err;
+	}
+	data->min_version = ival;
+    }
+    if (!myver_set) {
+	rv = gensio_get_default(o, "certauth", "myver", false,
+				GENSIO_DEFAULT_INT, NULL, &ival);
+	if (rv) {
+	    gensio_log(o, GENSIO_LOG_ERR,
+		       "Unable to get default version for certauth: %s",
+		       gensio_err_to_str(rv));
+	    goto out_err;
+	}
+	if (ival < 0 || ival == 1) {
+	    gensio_log(o, GENSIO_LOG_ERR,
+		       "Invalid default version: %d", ival);
+	    goto out_err;
+	}
+	data->my_version = ival;
+    }
     if (!data->CAfilepath) {
 	rv = gensio_get_default(o, "certauth", "CA", false, GENSIO_DEFAULT_STR,
 				&data->CAfilepath, NULL);
@@ -3113,6 +3183,25 @@ gensio_certauth_filter_config(struct gensio_pparm_info *p,
 	    rv = GE_NOMEM;
 	    goto out_err;
 	}
+    }
+
+    if (data->min_version == 0) {
+	data->min_version = GENSIO_CERTAUTH_DEFAULT_MIN_VERSION;
+    } else if (data->min_version == 1) {
+	data->min_version = GENSIO_CERTAUTH_VERSION;
+    } else if (data->min_version > GENSIO_CERTAUTH_VERSION) {
+	gensio_pparm_slog(p, "minver is too large");
+	rv = GE_INVAL;
+	goto out_err;
+    }
+
+    if (data->my_version == 0) {
+	data->my_version = GENSIO_CERTAUTH_VERSION;
+    } else if (data->my_version < 2
+	       ||data->my_version > GENSIO_CERTAUTH_VERSION) {
+	gensio_pparm_slog(p, "myver is invalid");
+	rv = GE_INVAL;
+	goto out_err;
     }
 
     if (data->is_client) {
@@ -3166,66 +3255,6 @@ gensio_certauth_filter_config_is_client(
     return data->is_client;
 }
 
-
-static int
-read_certificate_chain(const char *file, X509 **rcert, STACK_OF(X509) **rca)
-{
-    BIO *in;
-    int rv = 0;
-    X509 *cert = NULL, *ca = NULL;
-    STACK_OF(X509) *sk_ca = NULL;
-
-    ERR_clear_error();
-
-    in = BIO_new(BIO_s_file());
-    if (!in)
-	return GE_NOMEM;
-
-    if (BIO_read_filename(in, file) <= 0) {
-	rv = GE_CERTNOTFOUND;
-        goto out_err;
-    }
-
-    cert = PEM_read_bio_X509_AUX(in, NULL, NULL, NULL);
-    if (!cert) {
-	rv = GE_CERTINVALID;
-	goto out_err;
-    }
-
-    sk_ca = sk_X509_new_null();
-    if (!sk_ca) {
-	rv = GE_NOMEM;
-	goto out_err;
-    }
-
-    if (!sk_X509_push(sk_ca, cert)) {
-	rv = GE_NOMEM;
-	goto out_err;
-    }
-    X509_up_ref(cert);
-
-    while ((ca = PEM_read_bio_X509(in, NULL, NULL, NULL))) {
-	if (!sk_X509_push(sk_ca, ca)) {
-	    X509_free(ca);
-	    rv = GE_NOMEM;
-	    goto out_err;
-	}
-    }
-    *rcert = cert;
-    *rca = sk_ca;
-
-    goto out;
-
- out_err:
-    if (sk_ca)
-	sk_X509_pop_free(sk_ca, X509_free);
-    if (cert)
-	X509_free(cert);
- out:
-    BIO_free(in);
-    return rv;
-}
-
 static int
 read_private_key(const char *file, EVP_PKEY **rpkey)
 {
@@ -3253,12 +3282,15 @@ read_private_key(const char *file, EVP_PKEY **rpkey)
 
 static int
 gensio_certauth_filter_alloc(struct gensio_certauth_filter_data *data,
-			     struct gensio_filter **rfilter)
+			     struct gensio_filter **rfilter,
+			     struct gensio *child)
 {
     struct gensio_os_funcs *o = data->o;
     struct gensio_filter *filter;
     X509_STORE *store = NULL;
     X509 *cert = NULL;
+    unsigned char *servercert = NULL;
+    gensiods servercert_len = 0;
     EVP_PKEY *pkey = NULL;
     STACK_OF(X509) *sk_ca = NULL;
     int rv = GE_INVAL;
@@ -3298,8 +3330,41 @@ gensio_certauth_filter_alloc(struct gensio_certauth_filter_data *data,
 	    goto err;
     }
 
-    rv = gensio_certauth_filter_raw_alloc(o, data->is_client, store,
+    if (data->servercertfile && data->servercertfile[0]) {
+	X509 *scert = NULL;
+
+	rv = read_certificate_chain(data->servercertfile, &scert, NULL);
+	if (rv)
+	    goto err;
+	servercert_len = 0;
+	rv = gensio_cert_to_buf(scert, NULL, &servercert_len);
+	if (rv) {
+	    X509_free(scert);
+	    goto err;
+	}
+	servercert = o->zalloc(o, servercert_len);
+	if (!servercert) {
+	    X509_free(scert);
+	    rv = GE_NOERR;
+	    goto err;
+	}
+	rv = gensio_cert_to_buf(scert, (char *) servercert, &servercert_len);
+	X509_free(scert);
+	if (rv)
+	    goto err;
+    }
+    if (!servercert && !data->is_client) {
+	/* The cert from ssl is available now on the server. */
+	rv = certauth_check_servercert(o, child, &servercert, &servercert_len);
+	if (rv)
+	    goto err;
+    }
+
+    rv = gensio_certauth_filter_raw_alloc(o, child, data->min_version,
+					  data->my_version,
+					  data->is_client, store,
 					  cert, sk_ca, pkey,
+					  servercert, servercert_len,
 					  data->username, data->password,
 					  data->val_2fa, data->len_2fa,
 					  data->service,
@@ -3320,6 +3385,8 @@ gensio_certauth_filter_alloc(struct gensio_certauth_filter_data *data,
 	sk_X509_pop_free(sk_ca, X509_free);
     if (cert)
 	X509_free(cert);
+    if (servercert)
+	o->free(o, servercert);
     if (pkey)
 	EVP_PKEY_free(pkey);
     if (store)
@@ -3365,7 +3432,7 @@ certauth_gensio_alloc2(struct gensio *child, const char *const args[],
     }
 
     is_client = gensio_certauth_filter_config_is_client(data);
-    err = gensio_certauth_filter_alloc(data, &filter);
+    err = gensio_certauth_filter_alloc(data, &filter, child);
     gensio_certauth_filter_config_free(data);
     if (err)
 	goto out_err;
@@ -3469,13 +3536,13 @@ certauthna_alloc_gensio(void *acc_data, const char * const *iargs,
 
 static int
 certauthna_new_child(void *acc_data, void **finish_data,
-		     struct gensio_filter **filter)
+		     struct gensio_filter **filter, struct gensio *child)
 {
     struct certauthna_data *nadata = acc_data;
 
     (void) finish_data;
 
-    return gensio_certauth_filter_alloc(nadata->data, filter);
+    return gensio_certauth_filter_alloc(nadata->data, filter, child);
 }
 
 static int
@@ -3580,7 +3647,7 @@ gensio_gensio_acc_certauth_cb(void *acc_data, int op, void *data1, void *data2,
 	return certauthna_alloc_gensio(acc_data, data4, data1, data2);
 
     case GENSIO_GENSIO_ACC_NEW_CHILD:
-	return certauthna_new_child(acc_data, data1, data2);
+	return certauthna_new_child(acc_data, data1, data2, data3);
 
     case GENSIO_GENSIO_ACC_FINISH_PARENT:
 	return certauthna_finish_parent(acc_data, data1, data2);
@@ -3617,13 +3684,12 @@ certauth_gensio_accepter_alloc(struct gensio_accepter *child,
     nadata = o->zalloc(o, sizeof(*nadata));
     if (!nadata)
 	goto out_nomem;
+    nadata->o = o;
 
     err = gensio_certauth_filter_config(&p, o, args, false, parms,
 					&nadata->data);
     if (err)
 	goto out_err;
-
-    nadata->o = o;
 
     err = gensio_gensio_accepter_alloc(child, o, "certauth", cb, user_data,
 				       gensio_gensio_acc_certauth_cb, nadata,

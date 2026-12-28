@@ -26,6 +26,8 @@
 #include <gensio/gensio_err.h>
 #include <gensio/gensio_time.h>
 
+#include "gensio_common_ssl_funcs.h"
+
 #ifdef _WIN32
 /* On Windows you can use / or \. */
 #define DIRSEPS "\\/"
@@ -78,6 +80,7 @@ struct ssl_filter {
     BIO *ssl_bio;
     BIO *io_bio;
     X509 *remcert;
+    X509 *mycert;
     X509_STORE *verify_store;
 
     bool expect_peer_cert;
@@ -692,7 +695,7 @@ ssl_ll_write(struct gensio_filter *filter,
 	rlen = SSL_read(sfilter->ssl, sfilter->read_data,
 			sfilter->max_read_size);
 	if (rlen <= 0) {
-	    err = ssl_handle_err(sfilter, err, "SSL read");
+	    err = ssl_handle_err(sfilter, rlen, "SSL read");
 #ifdef ENABLE_INTERNAL_TRACE
 		/*
 		 * Report these as REMCLOSE when testing.  These can
@@ -811,6 +814,8 @@ sfilter_free(struct ssl_filter *sfilter)
 	X509_STORE_free(sfilter->verify_store);
     if (sfilter->remcert)
 	X509_free(sfilter->remcert);
+    if (sfilter->mycert)
+	X509_free(sfilter->mycert);
     if (sfilter->ssl)
 	SSL_free(sfilter->ssl);
     if (sfilter->io_bio)
@@ -839,116 +844,6 @@ ssl_free(struct gensio_filter *filter)
     struct ssl_filter *sfilter = filter_to_ssl(filter);
 
     return sfilter_free(sfilter);
-}
-
-/* Also in gensio_filter_certauth.c. */
-static int
-gensio_cert_get_name(X509 *cert, char *data, gensiods *datalen)
-{
-    char *nidstr = NULL, *end;
-    int index = -1, len, tlen, nid;
-    int datasize;
-    const X509_NAME *nm;
-    const X509_NAME_ENTRY *e;
-    const ASN1_STRING *as;
-    unsigned char *strobj;
-    int strobjlen;
-    const ASN1_OBJECT *obj;
-
-    if (!cert)
-	return GE_NOCERT;
-    datasize = *datalen;
-    index = strtol(data, &end, 0);
-    if (*end == ',')
-	nidstr = end + 1;
-    else if (*end)
-	return GE_CERTINVALID;
-    nm = X509_get_subject_name(cert);
-    if (nidstr) {
-	nid = OBJ_sn2nid(nidstr);
-	if (nid == NID_undef) {
-	    nid = OBJ_ln2nid(data);
-	    if (nid == NID_undef)
-		return GE_CERTINVALID;
-	}
-	index = X509_NAME_get_index_by_NID(nm, nid, index);
-	if (index < 0)
-	    return GE_NOTFOUND;
-    }
-    e = X509_NAME_get_entry(nm, index);
-    if (!e)
-	return GE_NOTFOUND;
-    obj = X509_NAME_ENTRY_get_object(e);
-    nid = OBJ_obj2nid(obj);
-    len = snprintf(data, datasize, "%d,%s,", index, OBJ_nid2sn(nid));
-    as = X509_NAME_ENTRY_get_data(e);
-    strobjlen = ASN1_STRING_to_UTF8(&strobj, as);
-    if (strobjlen < 0)
-	return GE_NOMEM;
-    tlen = strobjlen;
-    if (len + 1 < datasize) {
-	if (strobjlen > datasize - len - 1)
-	    strobjlen = datasize - len - 1;
-	memcpy(data + len, strobj, strobjlen);
-	data[strobjlen + len] = '\0';
-    }
-    len += tlen;
-    OPENSSL_free(strobj);
-    *datalen = len;
-    return 0;
-}
-
-/* Also in gensio_filter_certauth.c. */
-static int
-gensio_cert_to_buf(X509 *cert, char *buf, gensiods *buflen)
-{
-    BIO *mbio;
-    BUF_MEM *bptr;
-    gensiods len = *buflen, copylen;
-
-    mbio = BIO_new(BIO_s_mem());
-    if (!mbio)
-	return GE_NOMEM;
-
-    if (PEM_write_bio_X509(mbio, cert) == 0) {
-	BIO_free(mbio);
-	return GE_IOERR;
-    }
-
-    BIO_get_mem_ptr(mbio, &bptr);
-    *buflen = bptr->length;
-    copylen = len;
-    if (copylen > bptr->length)
-	copylen = bptr->length;
-    memcpy(buf, bptr->data, copylen);
-    if (len > copylen)
-	buf[copylen] = '\0';
-    BIO_free(mbio);
-    return 0;
-}
-
-/* Also in gensio_filter_certauth.c. */
-static int
-gensio_cert_fingerprint(X509 *cert, char *buf, gensiods *buflen)
-{
-    gensiods len = *buflen, clen;
-    unsigned int i, n, l;
-    unsigned char md[EVP_MAX_MD_SIZE];
-
-    if (X509_digest(cert, EVP_sha1(), md, &n) == 0)
-	return GE_NOMEM;
-
-    clen = snprintf(buf, len, "%2.2X", md[0]);
-    for (i = 1; i < n; i++) {
-	if (clen >= len)
-	    l = 0;
-	else
-	    l = len - clen;
-
-	clen += snprintf(buf + clen, l, ":%2.2X", md[i]);
-    }
-    *buflen = clen;
-    return 0;
 }
 
 static int
@@ -990,9 +885,15 @@ ssl_filter_control(struct gensio_filter *filter, bool get, int op, char *data,
     case GENSIO_CONTROL_CERT:
 	if (!get)
 	    return GE_NOTSUP;
-	if (!sfilter->remcert)
-	    return GE_NOTFOUND;
-	return gensio_cert_to_buf(sfilter->remcert, data, datalen);
+	if (sfilter->is_client) {
+	    if (!sfilter->remcert)
+		return GE_NOTFOUND;
+	    return gensio_cert_to_buf(sfilter->remcert, data, datalen);
+	} else {
+	    if (!sfilter->mycert)
+		return GE_NOTFOUND;
+	    return gensio_cert_to_buf(sfilter->mycert, data, datalen);
+	}
 
     case GENSIO_CONTROL_CERT_FINGERPRINT:
 	if (!get)
@@ -1180,6 +1081,7 @@ static struct gensio_filter *
 gensio_ssl_filter_raw_alloc(struct gensio_os_funcs *o,
 			    bool is_client,
 			    SSL_CTX *ctx,
+			    X509 *mycert,
 			    bool expect_peer_cert,
 			    bool allow_authfail,
 			    gensiods max_read_size,
@@ -1231,6 +1133,7 @@ gensio_ssl_filter_raw_alloc(struct gensio_os_funcs *o,
      * allocation error.  The caller passed it in, they should free it.
      */
     sfilter->ctx = ctx;
+    sfilter->mycert = mycert;
     return sfilter->filter;
 
  out_nomem:
@@ -1413,6 +1316,7 @@ gensio_ssl_filter_alloc(struct gensio_ssl_filter_data *data,
 {
     struct gensio_os_funcs *o = data->o;
     SSL_CTX *ctx = NULL;
+    X509 *mycert = NULL;
     struct gensio_filter *filter;
     bool expect_peer_cert;
     int rv = GE_INVAL;
@@ -1462,6 +1366,9 @@ gensio_ssl_filter_alloc(struct gensio_ssl_filter_data *data,
 	    rv = GE_CERTNOTFOUND;
 	    goto err;
 	}
+	rv = read_certificate_chain(data->certfile, &mycert, NULL);
+	if (rv)
+	    goto err;
 	if (!SSL_CTX_use_PrivateKey_file(ctx, data->keyfile,
 					 SSL_FILETYPE_PEM)) {
 	    rv = GE_KEYNOTFOUND;
@@ -1474,6 +1381,7 @@ gensio_ssl_filter_alloc(struct gensio_ssl_filter_data *data,
     }
 
     filter = gensio_ssl_filter_raw_alloc(o, data->is_client, ctx,
+					 mycert,
 					 expect_peer_cert,
 					 data->allow_authfail,
 					 data->max_read_size,
@@ -1489,6 +1397,8 @@ gensio_ssl_filter_alloc(struct gensio_ssl_filter_data *data,
     return 0;
 
  err:
+    if (mycert)
+	X509_free(mycert);
     SSL_CTX_free(ctx);
     return rv;
 }
