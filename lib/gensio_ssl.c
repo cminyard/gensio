@@ -370,6 +370,7 @@ ssl_try_connect(struct gensio_filter *filter, gensio_time *timeout,
 
     sfilter->want_read = false;
     sfilter->want_write = false;
+    ERR_clear_error(); /* SSL_get_error() also sees older errors. */
     if (sfilter->is_client)
 	success = SSL_connect(sfilter->ssl);
     else
@@ -446,6 +447,7 @@ ssl_try_disconnect(struct gensio_filter *filter, gensio_time *timeout)
     sfilter->want_write = false;
 
     if (!sfilter->shutdown_success) {
+	ERR_clear_error();
 	success = SSL_shutdown(sfilter->ssl);
 	if (success >= 0) {
 	    sfilter->shutdown_success = true;
@@ -589,6 +591,7 @@ ssl_ul_write(struct gensio_filter *filter,
     if (!err && sfilter->xmit_buf_len == 0 && sfilter->write_data_len > 0) {
 	sfilter->want_read = false;
 	sfilter->want_write = false;
+	ERR_clear_error();
 	err = SSL_write(sfilter->ssl, sfilter->write_data,
 			sfilter->write_data_len);
 	if (err <= 0) {
@@ -692,6 +695,7 @@ ssl_ll_write(struct gensio_filter *filter,
 
 	sfilter->want_read = false;
 	sfilter->want_write = false;
+	ERR_clear_error();
 	rlen = SSL_read(sfilter->ssl, sfilter->read_data,
 			sfilter->max_read_size);
 	if (rlen <= 0) {

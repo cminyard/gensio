@@ -2047,6 +2047,11 @@ switch_from_real_user(struct auth_data *auth)
     return 0;
 }
 
+/*
+ * It appears for Windows that just setting the impersonation token is
+ * enough to run as the user.
+ */
+
 static int
 switch_effective_user(struct auth_data *auth)
 {
