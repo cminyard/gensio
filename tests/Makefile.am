@@ -30,6 +30,7 @@ PYTESTS = test_syncio.py \
 	test_certauth_reopen.py \
 	test_mux_tcp_large.py test_mux_limits.py test_mux_oob.py \
 	test_relpkt_basic.py test_relpkt_small.py test_relpkt_medium.py \
+	test_mux_errors.py \
 	test_relpkt_large.py test_udp_nocon.py test_conacc.py test_mdns.py \
 	test_ipmisol.py test_perf.py test_trace.py test_file.py test_dummy.py \
 	test_ax25_small.py test_ax25_basics.py test_script.py test_ratelimit.py \
