@@ -24,6 +24,9 @@ PYTESTS = test_syncio.py \
 	test_sctp_accept_connect.py test_telnet_tcp_accept_connect.py \
 	test_ssl_tcp_accept_connect.py test_certauth_tcp_accept_connect.py \
 	test_certauth_ssl_tcp_accept_connect.py test_mux_tcp_small.py \
+	test_certauth_require_password.py test_certauth_2fa.py \
+	test_certauth_bad_cert.py test_certauth_messages.py \
+	test_certauth_reopen.py \
 	test_mux_tcp_large.py test_mux_limits.py test_mux_oob.py \
 	test_relpkt_basic.py test_relpkt_small.py test_relpkt_medium.py \
 	test_relpkt_large.py test_udp_nocon.py test_conacc.py test_mdns.py \
@@ -40,6 +43,16 @@ test_ssl_tcp_accept_connect.py: ca/CA.key
 test_certauth_tcp_accept_connect.py: ca/CA.key
 
 test_certauth_ssl_tcp_accept_connect.py: ca/CA.key
+
+test_certauth_require_password.py: ca/CA.key
+
+test_certauth_2fa.py: ca/CA.key
+
+test_certauth_bad_cert.py: ca/CA.key
+
+test_certauth_messages.py: ca/CA.key
+
+test_certauth_reopen.py: ca/CA.key
 
 oomtest2: ca/CA.key
 
