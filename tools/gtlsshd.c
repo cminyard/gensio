@@ -52,6 +52,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <pwd.h>
+#include <grp.h>
 #include <sys/ioctl.h>
 #include <fcntl.h>
 #include <security/pam_appl.h>
@@ -93,6 +94,12 @@ static bool use_login = USE_LOGIN_PROGRAM;
 static const char *pam_cert_auth_progname;
 static const char *pid_file;
 static const char *pam_service;
+
+/*
+ * The group we started the program with, generally root (0).  We need
+ * this because initgroups() will switch our real group.
+ */
+static int orig_gid;
 
 /* We fork in *nix. */
 #define DO_FORK 1
@@ -1177,6 +1184,10 @@ switch_effective_user(struct auth_data *auth)
 {
     int err, err2;
 
+    if (geteuid() == 0 && initgroups(auth->username, auth->gid)) {
+	log_event(LOG_ERR, "initgroups failed: %s", strerror(errno));
+	return GE_PERM;
+    }
     err = setregid(-1, auth->gid);
     if (err) {
 	log_event(LOG_ERR, "setgid failed: %s", strerror(errno));
@@ -1184,7 +1195,7 @@ switch_effective_user(struct auth_data *auth)
     }
     err = setreuid(-1, auth->uid);
     if (err) {
-	err2 = setegid(getgid());
+	err2 = setegid(orig_gid);
 	if (err2)
 	    log_event(LOG_WARNING, "err reset setgid failed: %s",
 		      strerror(errno));
@@ -1225,7 +1236,7 @@ switch_from_effective_user(struct auth_data *auth)
 	log_event(LOG_WARNING, "reset setuid failed: %s", strerror(errno));
 	goto out;
     }
-    err = setegid(getgid());
+    err = setegid(orig_gid);
     if (err)
 	log_event(LOG_WARNING, "reset setgid failed: %s", strerror(errno));
  out:
@@ -3662,6 +3673,8 @@ main(int argc, char *argv[])
 	if (rv < 0)
 	    return 1;
     }
+
+    orig_gid = getgid();
 
     start_log(debug);
     log_event(LOG_NOTICE, "gtlsshd startup");
