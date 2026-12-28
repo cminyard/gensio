@@ -1,7 +1,7 @@
-AC_INIT([gensio],[2.8.15],[minyard@acm.org])
+AC_INIT([gensio],[2.8.16],[minyard@acm.org])
 AC_SUBST(gensio_VERSION_MAJOR, 2)
 AC_SUBST(gensio_VERSION_MINOR, 8)
-AC_SUBST(gensio_VERSION_PATCH, 15)
+AC_SUBST(gensio_VERSION_PATCH, 16)
 AC_SUBST(gensio_VERSION_STRING, ${PACKAGE_VERSION})
 AC_CANONICAL_TARGET
 AM_INIT_AUTOMAKE([-Wall])

@@ -27,13 +27,14 @@ Then create the new version.  To do this:
 * Edit configure.ac, change the version in both places right at the
   top.  Also fix it in gensio.iss in MyAppVersion.
 
-* If necessary, update GENSIO_LIB_VERSION in configure.ac.  Do an
-  "info libtool" and look under "Versioning" then "Updating version
-  info" for the rules, which are complicated.  The library version
-  will be "C - A", if that changes from the previous version, you
-  need to update MyAppLibVersion in gensio.iss.  Note that if you
-  change C and A together (like if there were only additions and
-  not removals or changes to the API) the version doesn't change.
+* If necessary, update GENSIO_LIB_VERSION in configure.ac and
+  gensio_lib_version in meson.build.  Do an "info libtool" and look
+  under "Versioning" then "Updating version info" for the rules, which
+  are complicated.  The library version will be "C - A", if that
+  changes from the previous version, you need to update
+  MyAppLibVersion in gensio.iss.  Note that if you change C and A
+  together (like if there were only additions and not removals or
+  changes to the API) the version doesn't change.
 
 * Commit those changes with the subject "Move to version x.x.x"
 
