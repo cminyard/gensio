@@ -4644,7 +4644,7 @@ ax25_chan_write(struct ax25_chan *chan, gensiods *rcount,
 
     d = &(chan->write_data[chan->write_pos]);
     d->pid = pid;
-    for (left = len, pos = 0, i = 0; i < sglen; i++) {
+    for (left = len, pos = 0, i = 0; left > 0 && i < sglen; i++) {
 	if (sg[i].buflen > left) {
 	    memcpy(((char *) d->data) + pos, sg[i].buf, left);
 	    break;
