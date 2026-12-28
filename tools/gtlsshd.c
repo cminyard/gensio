@@ -623,7 +623,6 @@ closecount_decr(struct auth_data *auth)
     bool do_free;
 
     auth_lock(auth);
-    assert(gensio_list_empty(&auth->cons));
     assert(auth->closecount > 0);
     auth->closecount--;
     do_free = auth->closecount == 0;
@@ -631,6 +630,7 @@ closecount_decr(struct auth_data *auth)
     if (do_free) {
 	struct gdata *ginfo = auth->ginfo;
 
+	assert(gensio_list_empty(&auth->cons));
 	ginfo_lock(ginfo);
 	gensio_list_rm(&ginfo->auths, &auth->link);
 	ginfo_unlock(ginfo);
