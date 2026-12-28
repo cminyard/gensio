@@ -1212,12 +1212,12 @@ switch_from_real_user(struct auth_data *auth)
 
     (void) auth;
 
-    err = seteuid(getuid());
+    err = setuid(geteuid());
     if (err) {
 	log_event(LOG_WARNING, "reset setuid failed: %s", strerror(errno));
 	goto out;
     }
-    err = setegid(getgid());
+    err = setgid(getegid());
     if (err)
 	log_event(LOG_WARNING, "reset setgid failed: %s", strerror(errno));
  out:
