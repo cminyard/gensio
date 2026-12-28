@@ -92,6 +92,7 @@ python_tests = [
     'test_relpkt_errors.py',
     'test_file.py', 'test_dummy.py', 'test_ax25_small.py',
     'test_ax25_basics.py', 'test_script.py', 'test_ratelimit.py',
+    'test_xlt.py',
     'test_parmlog.py', 'test_serial_break.py', 'test_chardelay.py',
 ]
 
