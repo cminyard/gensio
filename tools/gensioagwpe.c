@@ -240,6 +240,51 @@ find_conn(struct agwpe_inst *inst, struct agwpe_packet *p)
     return NULL;
 }
 
+/* Read from the client again if nothing else holds it back. */
+static void
+inst_check_read(struct agwpe_inst *inst)
+{
+    struct gensio_link *l;
+
+    if (!inst->pending_recv_packet || inst->outlen || inst->in_close)
+	return;
+    gensio_list_for_each(&inst->conns, l) {
+	if (to_ax25_conn(l)->flow_controlled)
+	    return;
+    }
+    inst->pending_recv_packet = false;
+    gensio_set_read_callback_enable(inst->io, true);
+}
+
+/* Drop a claim on the instance, close the network side on the last one. */
+static void
+inst_closed_one(struct agwpe_inst *inst)
+{
+    int rv;
+
+    assert(inst->ax25_waiting_close > 0);
+    inst->ax25_waiting_close--;
+    if (inst->ax25_waiting_close == 0) {
+	rv = gensio_close(inst->io, handle_net_close, inst);
+	if (rv)
+	    handle_net_close(NULL, inst);
+    }
+}
+
+/* The AX.25 side must be closed or never opened. */
+static void
+free_conn(struct agwpe_ax25_conn *conn)
+{
+    if (conn->in_xmit)
+	gensio_list_rm(&conn->inst->xmitq, &conn->xmit_link);
+    /* A connection that failed at once is not in the conns list. */
+    if (gensio_list_link_inlist(&conn->link))
+	gensio_list_rm(&conn->inst->conns, &conn->link);
+    if (conn->ax25_io)
+	gensio_free(conn->ax25_io);
+    free(conn);
+}
+
 static void
 handle_ax25_close(struct gensio *unused, void *user_data)
 {
@@ -250,19 +295,8 @@ handle_ax25_close(struct gensio *unused, void *user_data)
 
     if (inst->in_close) {
 	/* The whole instance is being shut down, nothing to report. */
-	if (conn->in_xmit)
-	    gensio_list_rm(&inst->xmitq, &conn->xmit_link);
-	gensio_list_rm(&inst->conns, &conn->link);
-	gensio_free(conn->ax25_io);
-	free(conn);
-
-	assert(inst->ax25_waiting_close > 0);
-	inst->ax25_waiting_close--;
-	if (inst->ax25_waiting_close == 0) {
-	    int rv = gensio_close(inst->io, handle_net_close, inst);
-	    if (rv)
-		handle_net_close(NULL, inst);
-	}
+	free_conn(conn);
+	inst_closed_one(inst);
     } else {
 	conn->report_close = true;
 	conn_add_xmitq(conn);
@@ -277,8 +311,10 @@ start_ax25_close(struct agwpe_ax25_conn *conn)
     if (conn->in_close)
 	return;
 
-    if (conn->flow_controlled)
-	gensio_set_read_callback_enable(conn->inst->io, true);
+    if (conn->flow_controlled) {
+	conn->flow_controlled = false;
+	inst_check_read(conn->inst);
+    }
     conn->in_close = true;
     rv = gensio_close(conn->ax25_io, handle_ax25_close, conn);
     if (rv)
@@ -337,8 +373,7 @@ io_conn_event(struct gensio *io, void *user_data, int event, int err,
 	    conn->outlen = 0;
 	    if (conn->flow_controlled) {
 		conn->flow_controlled = false;
-		conn->inst->pending_recv_packet = false;
-		gensio_set_read_callback_enable(conn->inst->io, true);
+		inst_check_read(conn->inst);
 	    }
 	    gensio_set_write_callback_enable(conn->ax25_io, false);
 	}
@@ -847,7 +882,7 @@ process_send_connected(struct agwpe_inst *inst, struct agwpe_packet *p)
     gensiods count;
     int rv;
 
-    if (!conn)
+    if (!conn || conn->in_close)
 	return 0;
 
     if (p->len > AGWPE_MAX_MSG_SIZE)
@@ -1012,7 +1047,12 @@ close_inst(struct agwpe_inst *inst)
     int rv;
     struct gensio_link *l, *l2;
 
+    if (inst->in_close)
+	return;
     inst->in_close = true;
+    /* Hold the instance until the end of this function. */
+    inst->ax25_waiting_close = 1;
+
     gensio_list_for_each_safe(&inst->addrs, l, l2) {
 	struct ax25_reg_addr *regaddr = to_reg_addr(l);
 	gensiods len = 10;
@@ -1025,6 +1065,14 @@ close_inst(struct agwpe_inst *inst)
 	free(regaddr);
     }
 
+    /* These are closed already and only wait for their report to be sent. */
+    gensio_list_for_each_safe(&inst->xmitq, l, l2) {
+	struct agwpe_ax25_conn *conn = to_ax25_conn_xmit(l);
+
+	if (conn->report_close || conn->free_on_send)
+	    free_conn(conn);
+    }
+
     gensio_list_for_each(&inst->conns, l)
 	inst->ax25_waiting_close++;
     gensio_list_for_each_safe(&inst->conns, l, l2) {
@@ -1033,10 +1081,11 @@ close_inst(struct agwpe_inst *inst)
 	if (!conn->in_close) {
 	    conn->in_close = true;
 	    rv = gensio_close(conn->ax25_io, handle_ax25_close, conn);
-	    if (!rv)
+	    if (rv)
 		handle_ax25_close(NULL, conn);
 	}
     }
+    inst_closed_one(inst);
 }
 
 static int
@@ -1051,7 +1100,7 @@ io_net_event(struct gensio *io, void *user_data, int event, int err,
     (void) io;
     (void) auxdata;
 
-    if (err)
+    if (err || inst->in_close)
 	goto protocol_err;
 
     switch (event) {
@@ -1124,7 +1173,7 @@ io_net_event(struct gensio *io, void *user_data, int event, int err,
 	    }
 	    inst->outlen = 0;
 	    inst->outpos = 0;
-	    inst->pending_recv_packet = false;
+	    inst_check_read(inst);
 	}
     send_conn:
 	if (!gensio_list_empty(&inst->xmitq)) {
@@ -1163,13 +1212,11 @@ io_net_event(struct gensio *io, void *user_data, int event, int err,
 		    goto restart_send;
 		}
 
-		conn->in_xmit = false;
-		gensio_list_rm(&inst->xmitq, l);
 		if (conn->free_on_send) {
-		    if (conn->ax25_io)
-			gensio_free(conn->ax25_io);
-		    gensio_list_rm(&conn->inst->conns, &conn->link);
-		    free(conn);
+		    free_conn(conn);
+		} else {
+		    conn->in_xmit = false;
+		    gensio_list_rm(&inst->xmitq, l);
 		}
 	    }
 	}
