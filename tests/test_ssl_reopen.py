@@ -21,11 +21,25 @@ class BadServer:
         self.port = self.acc.control(gensio.GENSIO_CONTROL_DEPTH_FIRST,
                                      gensio.GENSIO_CONTROL_GET,
                                      gensio.GENSIO_ACC_CONTROL_LPORT, "0")
+        return
+
+    def read_callback(self, io, err, buf, auxdata):
+        if err:
+            io.read_cb_enable(False)
+            return 0
+        return len(buf)
 
     def new_connection(self, acc, io):
         self.ios.append(io)
-        HandleData(self.o, None, io = io, name = "server")
+
+        # Windows needs a read callback enabled or the close on the
+        # other end runs very slowly.
+        io.set_cbs(self)
+        io.read_cb_enable(True)
+
+        # Cause SSL to fail.
         io.write("This is not ssl\n", None)
+        return
 
 print("Test opening ssl again after a failed open")
 server = BadServer(o)
@@ -45,7 +59,8 @@ del client.handler.io
 del client.handler
 del client
 server.acc.shutdown_s()
-io_close(server.ios, timeout = 10000)
+# Just clearing the array will cause the gensios to be closed and freed
+# automatically.
 server.ios = []
 server.acc = None
 del server
