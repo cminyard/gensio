@@ -1541,7 +1541,7 @@ stel_datasize(struct stel_data *sdata, int datasize, const char *sdatasize,
 {
     return stel_queue_and_send(sdata, TN_OPT_COM_PORT_DATASIZE,
 			       datasize, sdatasize, 0, 0, 8,
-			       cdone, NULL, don, cb_data, timeout);
+			       cdone, NULL, done, cb_data, timeout);
 }
 
 static const struct stel_xlat_str stel_parity_xlatstr[] = {
@@ -1980,9 +1980,13 @@ stel_acontrol(void *handler_data, bool get, int option,
     gensio_control_done cdone = idata->done;
     void *cb_data = idata->cb_data;
     gensio_time *timeout = idata->timeout;
+    gensiods datalen = idata->datalen;
 
     if (!gensio_is_serial(sdata->io))
 	return GE_NOTSUP;
+
+    if (get)
+	data = NULL;
 
     switch (option) {
     case GENSIO_ACONTROL_SER_BAUD:
@@ -2024,7 +2028,9 @@ stel_acontrol(void *handler_data, bool get, int option,
 				       timeout);
 
     case GENSIO_ACONTROL_SER_SIGNATURE:
-	return stel_signature(sdata, data, idata->datalen,
+	if (get)
+	    datalen = 0;
+	return stel_signature(sdata, data, datalen,
 			      cdone, NULL, cb_data, timeout);
 
     default:
