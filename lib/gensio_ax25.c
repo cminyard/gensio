@@ -2852,10 +2852,12 @@ ax25_chan_handle_sabm(struct ax25_base *base, struct ax25_chan *chan,
 		    if (chan->in_newchannel != 2) {
 			ax25_chan_set_state(chan, AX25_CHAN_CLOSED);
 			ax25_chan_move_to_closed(chan, &base->chans);
+			/* The user refused it, so nobody else will free it. */
+			chan->freed = true;
 		    }
-		    ax25_chan_deref_and_unlock(chan);
-		    ax25_base_send_rsp(base, &addr->r, X25_DM, pf, NULL, 0);
 		    chan->in_newchannel = 0;
+		    ax25_base_send_rsp(base, &addr->r, X25_DM, pf, NULL, 0);
+		    ax25_chan_deref_and_unlock(chan);
 		    return NULL;
 		}
 		chan->in_newchannel = 0;
