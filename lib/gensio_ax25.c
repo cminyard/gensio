@@ -4487,6 +4487,7 @@ ax25_chan_send_raw(struct ax25_chan *chan,
 {
     struct ax25_raw_data *raw;
     unsigned char *buf;
+    gensiods left;
     unsigned int i, len, pos;
 
     (void) tnc_port;
@@ -4499,8 +4500,15 @@ ax25_chan_send_raw(struct ax25_chan *chan,
 	return 0;
     buf = ((unsigned char *) raw) + sizeof(*raw);
 
-    for (pos = 0, i = 0; i < sglen; i++) {
+    for (left = datalen, pos = 0, i = 0; left > 0 && i < sglen; i++) {
+	if (sg[i].buflen > left) {
+	    memcpy(buf + pos, sg[i].buf, left);
+	    pos += left;
+	    break;
+	}
+
 	memcpy(buf + pos, sg[i].buf, sg[i].buflen);
+	left -= sg[i].buflen;
 	pos += sg[i].buflen;
     }
 
@@ -4513,7 +4521,8 @@ ax25_chan_send_raw(struct ax25_chan *chan,
     i_ax25_chan_schedule_write(chan);
     ax25_base_unlock(chan->base);
 
-    *rcount = datalen;
+    if (rcount)
+	*rcount = pos;
     return 0;
 }
 
@@ -4524,7 +4533,7 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
 {
     struct ax25_raw_data *raw;
     unsigned char *buf;
-    gensiods len, pos;
+    gensiods len, left, pos;
     unsigned int i;
 
     /* + 2 for the UI and PID */
@@ -4540,8 +4549,15 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
     pos = ax25_addr_encode(buf, addr);
     buf[pos++] = 0x03; /* UI with P/F clear */
     buf[pos++] = pid;
-    for (i = 0; i < sglen; i++) {
+    for (left = datalen, i = 0; left > 0 && i < sglen; i++) {
+	if (sg[i].buflen > left) {
+	    memcpy(buf + pos, sg[i].buf, left);
+	    pos += left;
+	    break;
+	}
+
 	memcpy(buf + pos, sg[i].buf, sg[i].buflen);
+	left -= sg[i].buflen;
 	pos += sg[i].buflen;
     }
     /* Set the C/R bits to response. */
@@ -4557,7 +4573,8 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
     i_ax25_chan_schedule_write(chan);
     ax25_base_unlock(chan->base);
 
-    *rcount = datalen;
+    if (rcount)
+	*rcount = pos - 2; /* Don't count the 2 bytes we added. */
     return 0;
 }
 
