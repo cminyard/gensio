@@ -4487,7 +4487,7 @@ ax25_chan_send_raw(struct ax25_chan *chan,
 {
     struct ax25_raw_data *raw;
     unsigned char *buf;
-    gensiods left;
+    gensiods left, count = 0;
     unsigned int i, len, pos;
 
     (void) tnc_port;
@@ -4504,12 +4504,14 @@ ax25_chan_send_raw(struct ax25_chan *chan,
 	if (sg[i].buflen > left) {
 	    memcpy(buf + pos, sg[i].buf, left);
 	    pos += left;
+	    count += left;
 	    break;
 	}
 
 	memcpy(buf + pos, sg[i].buf, sg[i].buflen);
 	left -= sg[i].buflen;
 	pos += sg[i].buflen;
+	count += sg[i].buflen;
     }
 
     if (chan->base->conf.do_crc)
@@ -4522,7 +4524,7 @@ ax25_chan_send_raw(struct ax25_chan *chan,
     ax25_base_unlock(chan->base);
 
     if (rcount)
-	*rcount = pos;
+	*rcount = count;
     return 0;
 }
 
@@ -4533,7 +4535,7 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
 {
     struct ax25_raw_data *raw;
     unsigned char *buf;
-    gensiods len, left, pos;
+    gensiods len, left, pos, count;
     unsigned int i;
 
     /* + 2 for the UI and PID */
@@ -4549,16 +4551,18 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
     pos = ax25_addr_encode(buf, addr);
     buf[pos++] = 0x03; /* UI with P/F clear */
     buf[pos++] = pid;
-    for (left = datalen, i = 0; left > 0 && i < sglen; i++) {
+    for (count = 0, left = datalen, i = 0; left > 0 && i < sglen; i++) {
 	if (sg[i].buflen > left) {
 	    memcpy(buf + pos, sg[i].buf, left);
 	    pos += left;
+	    count += left;
 	    break;
 	}
 
 	memcpy(buf + pos, sg[i].buf, sg[i].buflen);
 	left -= sg[i].buflen;
 	pos += sg[i].buflen;
+	count += sg[i].buflen;
     }
     /* Set the C/R bits to response. */
     buf[6] &= ~0x80;
@@ -4574,7 +4578,7 @@ ax25_chan_send_ui(struct ax25_chan *chan, struct gensio_addr *addr,
     ax25_base_unlock(chan->base);
 
     if (rcount)
-	*rcount = pos - 2; /* Don't count the 2 bytes we added. */
+	*rcount = count;
     return 0;
 }
 
@@ -4657,7 +4661,8 @@ ax25_chan_write(struct ax25_chan *chan, gensiods *rcount,
     }
 
     if (chan->write_len >= chan->writewindow) {
-	*rcount = 0;
+	if (rcount)
+	    *rcount = 0;
 	goto out_unlock;
     }
 
@@ -4673,7 +4678,8 @@ ax25_chan_write(struct ax25_chan *chan, gensiods *rcount,
 	pos += sg[i].buflen;
     }
 
-    *rcount = len;
+    if (rcount)
+	*rcount = len;
     d->len = len;
     d->seq = chan->vs;
     d->present = true;
