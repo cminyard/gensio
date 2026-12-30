@@ -144,7 +144,20 @@ except:
 
 io1.handler.set_compare_oob("jkl;",
                auxdata = [ "oob", "addr:ax25:0,AE5KM-3,AE5KM-2", "pid:100" ])
-io2.write("jkl;", [ "oob", "addr:0,AE5KM-3,AE5KM-2", "pid:100" ])
+sent = io2.write("jkl;", [ "oob", "addr:0,AE5KM-3,AE5KM-2", "pid:100" ])
+if sent != 4:
+    raise Exception("Sent 4 bytes, got %d sent" % (sent))
+
+if io1.handler.wait_timeout(1000) == 0:
+    raise Exception("Timed out waiting for UI data")
+
+# Test proper truncation
+bigpacket = "asdf" * 100
+io1.handler.set_compare_oob(bigpacket[:256],
+               auxdata = [ "oob", "addr:ax25:0,AE5KM-3,AE5KM-2", "pid:100" ])
+sent = io2.write(bigpacket, [ "oob", "addr:0,AE5KM-3,AE5KM-2", "pid:100" ])
+if sent != 256:
+    raise Exception("Sent was not 256 bytes, it was %d" % (sent))
 
 if io1.handler.wait_timeout(1000) == 0:
     raise Exception("Timed out waiting for UI data")
@@ -171,7 +184,18 @@ print("Testing raw data")
 rb = os.urandom(20)
 io1.handler.set_waiting_raw(rb)
 io1.read_cb_enable(True)
-io2.write(rb, [ "raw" ])
+sent = io2.write(rb, [ "raw" ])
+if sent != 20:
+    raise Exception("Sent 20 bytes, got %d sent" % (sent))
+if io1.handler.wait_timeout(1000) == 0:
+    raise Exception("Timed out waiting for heard report")
+
+# Test for proper truncation
+rb = os.urandom(500)
+io1.handler.set_waiting_raw(rb[:256])
+sent = io2.write(rb, [ "raw" ])
+if sent != 256:
+    raise Exception("Expected 256 bytes, got %d sent" % (sent))
 if io1.handler.wait_timeout(1000) == 0:
     raise Exception("Timed out waiting for heard report")
 
